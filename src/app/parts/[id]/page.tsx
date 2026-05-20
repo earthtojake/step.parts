@@ -264,7 +264,7 @@ export default async function PartPage({ params }: PartPageProps) {
               <div className="mt-5 flex flex-wrap items-center gap-2">
                 <Button asChild size="lg" className="h-11 rounded-md px-5">
                   <StepDownloadLink
-                    href={`/v1/parts/${part.id}/download`}
+                    href={`/step/${part.id}.step`}
                     fileName={stepName}
                     partId={part.id}
                     partName={part.name}

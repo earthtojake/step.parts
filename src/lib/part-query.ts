@@ -7,8 +7,7 @@ import {
   DEFAULT_PART_PAGE_SIZE,
   MAX_PART_PAGE_SIZE,
 } from "@/lib/part-query-constants";
-import { rankedCandidatePageIds, type CandidateOrderRow } from "@/lib/part-ranking";
-import { getCachedPartDownloadCounts } from "@/lib/part-stats";
+import { SHOWCASE_PART_IDS } from "@/lib/part-showcase";
 import type { PartFacet, PartQueryFilters, PartQueryResult } from "@/types/part-query";
 
 export {
@@ -222,6 +221,16 @@ function buildFilterFacets(db: DatabaseSync, filters: PartQueryFilters) {
   };
 }
 
+function hasActiveFilters(filters: PartQueryFilters) {
+  return (
+    normalize(filters.q) !== "" ||
+    filters.tags.length > 0 ||
+    filters.categories.length > 0 ||
+    filters.families.length > 0 ||
+    filters.standards.length > 0
+  );
+}
+
 function selectRowsBySourceOrder(
   db: DatabaseSync,
   where: { sql: string; params: unknown[] },
@@ -231,14 +240,6 @@ function selectRowsBySourceOrder(
   return db
     .prepare(`SELECT * FROM parts ${where.sql} ORDER BY source_order LIMIT ? OFFSET ?`)
     .all(...where.params, limit, offset) as CatalogDbRow[];
-}
-
-function selectCandidateOrderRows(db: DatabaseSync, where: { sql: string; params: unknown[] }) {
-  const rows = db
-    .prepare(`SELECT id, source_order AS sourceOrder FROM parts ${where.sql} ORDER BY source_order`)
-    .all(...where.params) as CandidateOrderRow[];
-
-  return rows;
 }
 
 function selectRowsByIds(db: DatabaseSync, ids: string[]) {
@@ -254,16 +255,38 @@ function selectRowsByIds(db: DatabaseSync, ids: string[]) {
   return rows.sort((a, b) => (idOrder.get(a.id) ?? 0) - (idOrder.get(b.id) ?? 0));
 }
 
-function selectRowsByDownloadRank(
+function selectRowsBySourceOrderExcludingIds(
   db: DatabaseSync,
-  where: { sql: string; params: unknown[] },
-  downloadCounts: Map<string, number>,
-  pageSize: number,
-  start: number,
+  excludedIds: readonly string[],
+  limit: number,
+  offset: number,
 ) {
-  const candidates = selectCandidateOrderRows(db, where);
-  const pageIds = rankedCandidatePageIds(candidates, downloadCounts, start, pageSize);
-  return selectRowsByIds(db, pageIds);
+  const whereSql =
+    excludedIds.length > 0 ? `WHERE id NOT IN (${placeholders([...excludedIds])})` : "";
+  const params = [...excludedIds, limit, offset];
+
+  return db
+    .prepare(`SELECT * FROM parts ${whereSql} ORDER BY source_order LIMIT ? OFFSET ?`)
+    .all(...params) as CatalogDbRow[];
+}
+
+function selectRowsByShowcaseOrder(db: DatabaseSync, limit: number, offset: number) {
+  const showcasePageIds =
+    offset < SHOWCASE_PART_IDS.length
+      ? SHOWCASE_PART_IDS.slice(offset, offset + limit)
+      : [];
+  const showcaseRows = selectRowsByIds(db, [...showcasePageIds]);
+  const remaining = limit - showcaseRows.length;
+
+  if (remaining <= 0) {
+    return showcaseRows;
+  }
+
+  const sourceOffset = Math.max(0, offset - SHOWCASE_PART_IDS.length);
+  return [
+    ...showcaseRows,
+    ...selectRowsBySourceOrderExcludingIds(db, SHOWCASE_PART_IDS, remaining, sourceOffset),
+  ];
 }
 
 function maybeLogQueryTiming(startedAt: number, total: number, rows: number) {
@@ -290,11 +313,9 @@ export async function queryParts(input: PartQueryInput): Promise<PartQueryResult
   const totalPages = total === 0 ? 0 : Math.ceil(total / pageSize);
   const page = totalPages === 0 ? DEFAULT_PART_PAGE : Math.min(requestedPage, totalPages);
   const start = (page - 1) * pageSize;
-  const downloadCounts = getCachedPartDownloadCounts();
-  const rows =
-    downloadCounts.size === 0
-      ? selectRowsBySourceOrder(db, where, pageSize, start)
-      : selectRowsByDownloadRank(db, where, downloadCounts, pageSize, start);
+  const rows = hasActiveFilters(filters)
+    ? selectRowsBySourceOrder(db, where, pageSize, start)
+    : selectRowsByShowcaseOrder(db, pageSize, start);
   const pagedParts = rows.map(partFromCatalogRow);
   const facets = buildFilterFacets(db, filters);
   maybeLogQueryTiming(startedAt, total, rows.length);

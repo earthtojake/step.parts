@@ -83,7 +83,7 @@ For catalog generation, preview assets, validation, and deployment notes, see [`
 
 ## 🧪 API
 
-The public API lives under `https://api.step.parts/v1`. The app also uses the same `/v1` routes locally for server-side search, filtering, counted downloads, and pagination.
+The public API lives under `https://api.step.parts/v1`. The app also uses the same `/v1` routes locally for server-side search, filtering, downloads, and pagination.
 
 Common lookups:
 

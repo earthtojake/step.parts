@@ -16,7 +16,7 @@ ${siteConfig.description}
 
 - Paginated parts API: ${apiUrl("/v1/parts")}
 - Single part API: ${apiUrl(`/v1/parts/${exampleId}`)}
-- Counted STEP download API: ${apiUrl(`/v1/parts/${exampleId}/download`)}
+- Local/dev STEP route: ${absoluteUrl(`/step/${exampleId}.step`)}
 - OpenAPI contract: ${apiUrl("/v1/openapi.json")}
 - Catalog schema and field semantics: ${apiUrl("/v1/catalog/schema")}
 - Compact discovery index: ${apiUrl("/v1/catalog/parts.index.json")}
@@ -42,7 +42,7 @@ API catalog records contain:
 - byteSize: STEP file size in bytes
 - sha256: STEP file SHA-256 checksum
 
-The paginated API returns matching records with absolute pageUrl, apiUrl, downloadUrl, glbUrl, and pngUrl values; stepUrl resolves locally in dev/test and to GitHub LFS media in production.
+The paginated API returns matching records with absolute pageUrl, apiUrl, glbUrl, and pngUrl values; stepUrl resolves locally in dev/test and to GitHub LFS media in production.
 
 ## Catalog freshness
 
@@ -59,7 +59,7 @@ The paginated API returns matching records with absolute pageUrl, apiUrl, downlo
 - page: 1-based result page
 - pageSize: result page size; defaults to ${DEFAULT_PART_PAGE_SIZE} and is capped at ${MAX_PART_PAGE_SIZE}
 
-Results are ordered by deduplicated internal download popularity, then stable source catalog order. Download counts are not exposed in API responses.
+Unfiltered results start with a fixed 60-part showcase, then continue in stable source catalog order. Filtered results are ordered by stable source catalog order.
 
 Examples:
 
@@ -76,7 +76,7 @@ Examples:
 - Resolve an alias such as SHCS: ${apiUrl("/v1/parts?q=SHCS")}
 - Search attribute names and values: ${apiUrl("/v1/parts?q=lengthMm%2012")}
 - Get a cheap id/name index before fetching details: ${apiUrl("/v1/catalog/parts.index.json")}
-- Fetch one part and use its downloadUrl/stepUrl/glbUrl/pngUrl/pageUrl: ${apiUrl(`/v1/parts/${exampleId}`)}
+- Fetch one part and use its stepUrl/glbUrl/pngUrl/pageUrl: ${apiUrl(`/v1/parts/${exampleId}`)}
 - Discover field meanings and family-specific attributes: ${apiUrl("/v1/catalog/schema")}
 - Generate tools from the API contract: ${apiUrl("/v1/openapi.json")}
 
@@ -85,7 +85,6 @@ Examples:
 - Part page: ${absoluteUrl("/parts/{id}")}
 - Local/dev STEP file route: ${absoluteUrl("/step/{id}.step")}
 - Production STEP files: commit-pinned GitHub LFS media URLs exposed as stepUrl
-- Counted STEP download: ${apiUrl("/v1/parts/{id}/download")}
 - GLB preview: use the absolute glbUrl returned by the API record
 - PNG thumbnail: use the absolute pngUrl returned by the API record
 
@@ -95,7 +94,7 @@ Examples:
 - Use /v1/openapi.json to generate API clients or agent tools.
 - Use /v1/catalog/schema to understand field meanings, result ordering, and family-specific attribute meanings.
 - Use /v1/catalog/parts.index.json for compact discovery before fetching one record or a paginated result page.
-- Download through downloadUrl when you want the internal download count updated; production downloads redirect to GitHub LFS media, and downloaded STEP files can be verified with the sha256 field.
+- Download through stepUrl; production STEP URLs redirect to GitHub LFS media, and downloaded STEP files can be verified with the sha256 field.
 - Individual STEP, GLB, and PNG assets are discoverable from catalog records, not listed individually in the sitemap.
 
 Current catalog size: ${parts.length} parts.

@@ -16,7 +16,6 @@ function compactPart(part: Part) {
     pngUrl: absoluteUrl(part.pngUrl),
     pageUrl: absoluteUrl(partPagePath(part)),
     apiUrl: apiUrl(`/v1/parts/${part.id}`),
-    downloadUrl: apiUrl(`/v1/parts/${part.id}/download`),
   };
 }
 
@@ -36,7 +35,6 @@ export function buildPartsIndex() {
       "pngUrl",
       "pageUrl",
       "apiUrl",
-      "downloadUrl",
     ],
     items: parts.map(compactPart),
   };

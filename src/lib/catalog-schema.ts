@@ -35,7 +35,6 @@ const FIELD_DEFINITIONS = {
   sha256: "STEP file SHA-256 checksum.",
   pageUrl: "Absolute canonical HTML part page URL, present in API records.",
   apiUrl: "Absolute single-part API URL, present in API records.",
-  downloadUrl: "Absolute counted STEP download API URL, present in API records.",
 } as const;
 
 const ATTRIBUTE_DESCRIPTIONS: Record<string, { description: string; units?: string }> = {
@@ -301,13 +300,12 @@ export function buildCatalogSchema() {
       },
       AgentPart: {
         type: "object",
-        required: [...partRequired, "pageUrl", "apiUrl", "downloadUrl"],
+        required: [...partRequired, "pageUrl", "apiUrl"],
         additionalProperties: false,
         properties: {
           ...partProperties,
           pageUrl: { type: "string", format: "uri" },
           apiUrl: { type: "string", format: "uri" },
-          downloadUrl: { type: "string", format: "uri" },
           stepUrl: {
             type: "string",
             format: "uri-reference",
@@ -338,7 +336,7 @@ export function buildCatalogSchema() {
       facetSemantics:
         "Facet counts are global unless one or more categories are selected; then tag, family, and standard facets are scoped to the selected categories. Other facet filters do not scope facet counts.",
       ordering:
-        "API results are ordered by deduplicated internal download popularity, then stable source catalog order. Download counts are not exposed in API responses.",
+        "Unfiltered API results start with a fixed 60-part showcase, then continue in stable source catalog order. Filtered results are ordered by stable source catalog order.",
       categories: buildCategoryDefinitions(parts),
       families: buildFamilyAttributeDefinitions(parts),
     },

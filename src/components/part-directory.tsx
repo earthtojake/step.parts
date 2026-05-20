@@ -302,7 +302,7 @@ function PartCard({
   selectionDisabled: boolean;
   onSelectionChange: (partId: string, selected: boolean) => void;
 }) {
-  const stepUrl = `/v1/parts/${part.id}/download`;
+  const stepUrl = `/step/${part.id}.step`;
   const stepName = stepFileName(part.id);
   const pngUrl = part.pngUrl;
   const glbUrl = part.glbUrl;
@@ -801,7 +801,7 @@ export function PartDirectory({ initialResult }: PartDirectoryProps) {
     try {
       for (const partId of selectedPartIds) {
         const link = document.createElement("a");
-        link.href = `/v1/parts/${encodeURIComponent(partId)}/download`;
+        link.href = `/step/${encodeURIComponent(partId)}.step`;
         link.download = stepFileName(partId);
         link.style.display = "none";
         document.body.append(link);

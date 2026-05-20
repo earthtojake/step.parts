@@ -4,7 +4,6 @@ import { absoluteUrl, apiUrl } from "@/lib/site";
 export type AgentPart = Omit<Part, "stepUrl" | "glbUrl" | "pngUrl"> & {
   pageUrl: string;
   apiUrl: string;
-  downloadUrl: string;
   stepUrl: string;
   glbUrl: string;
   pngUrl: string;
@@ -23,7 +22,6 @@ export function serializePartForAgent(part: Part): AgentPart {
     ...part,
     pageUrl: absoluteUrl(partPagePath(part)),
     apiUrl: apiUrl(`/v1/parts/${part.id}`),
-    downloadUrl: apiUrl(`/v1/parts/${part.id}/download`),
     stepUrl: part.stepUrl,
     glbUrl: absoluteUrl(part.glbUrl),
     pngUrl: absoluteUrl(part.pngUrl),

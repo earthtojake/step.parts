@@ -109,7 +109,7 @@ The sync command uploads immutable public assets at `preview/glb/{id}-{stepSha25
 
 The public API lives under `https://api.step.parts/v1`. All `/v1` responses include permissive CORS headers for external tools and agents.
 
-`GET /v1/parts` returns `catalog` freshness metadata, `items`, pagination metadata, active filters, and facet counts. Results are ordered by deduplicated internal download popularity, then stable source catalog order; download counts are not exposed in API responses. Facet counts are global unless a category is selected; then `tag`, `family`, and `standard` facets are scoped to the selected categories while category options stay global.
+`GET /v1/parts` returns `catalog` freshness metadata, `items`, pagination metadata, active filters, and facet counts. Unfiltered results start with a fixed 60-part showcase, then continue in stable source catalog order. Filtered results are ordered by stable source catalog order. Facet counts are global unless a category is selected; then `tag`, `family`, and `standard` facets are scoped to the selected categories while category options stay global.
 
 Query parameters:
 
@@ -121,18 +121,17 @@ Query parameters:
 
 Additional machine-readable surfaces:
 
-- `https://api.step.parts/v1/openapi.json`: OpenAPI 3.1 contract for the query API, single-part lookup, counted downloads, compact index, and schema endpoint
+- `https://api.step.parts/v1/openapi.json`: OpenAPI 3.1 contract for the query API, single-part lookup, compact index, and schema endpoint
 - `https://api.step.parts/v1/catalog/schema`: JSON Schema plus field definitions, filter semantics, result ordering, and per-family attribute definitions
 - `https://api.step.parts/v1/catalog/parts.index.json`: compact id/name/facet discovery index for cheap agent lookups before fetching details
-- `https://api.step.parts/v1/parts/{id}`: single-part lookup with absolute `pageUrl`, `apiUrl`, `downloadUrl`, `glbUrl`, `pngUrl`, and environment-aware `stepUrl`
-- `https://api.step.parts/v1/parts/{id}/download`: counted single STEP download; local/dev serves `catalog/step` bytes and production redirects to the commit-pinned GitHub LFS media URL
+- `https://api.step.parts/v1/parts/{id}`: single-part lookup with absolute `pageUrl`, `apiUrl`, `glbUrl`, `pngUrl`, and environment-aware `stepUrl`
 
 Common agent lookups:
 
 - Resolve aliases: `https://api.step.parts/v1/parts?q=SHCS`
 - Search attribute keys and values: `https://api.step.parts/v1/parts?q=lengthMm%2012`
 - Find ISO 4762 socket head cap screws: `https://api.step.parts/v1/parts?category=fastener&family=socket-head-cap-screw&standard=ISO%204762`
-- Fetch one part and then download its STEP file from `downloadUrl`: `https://api.step.parts/v1/parts/din913_set_screw_m3x3`
+- Fetch one part and then download its STEP file from `stepUrl`: `https://api.step.parts/v1/parts/din913_set_screw_m3x3`
 
 ## Verification
 
@@ -155,9 +154,5 @@ STEP/STP assets in `catalog/step` are tracked by Git LFS through `.gitattributes
 Canonical STEP files live in `catalog/step` so local development and catalog validation read the same files used to generate `catalog/parts.sqlite`. Production STEP URLs use GitHub LFS media instead of deployed static files. By default production uses `VERCEL_GIT_COMMIT_SHA`, falling back to `main`; set `STEP_PARTS_GITHUB_REF` to override the ref, and set `STEP_PARTS_GITHUB_REPOSITORY` or `STEP_PARTS_GITHUB_OWNER` plus `STEP_PARTS_GITHUB_REPO` to override the repository. Set `STEP_PARTS_STEP_ASSET_MODE=local` only for a production-like local run that should serve checked-out STEP files directly.
 
 See `.env.example` for the supported deployment environment variables.
-
-For production download ranking, attach a Neon database through the Vercel Marketplace or add the database connection string manually:
-
-- `DATABASE_URL`
 
 Set `NEXT_PUBLIC_SITE_URL=https://www.step.parts` and `NEXT_PUBLIC_API_URL=https://api.step.parts` in Vercel, then add `www.step.parts` and `api.step.parts` as domains on the same project. The `api.step.parts` domain serves the `/v1` API routes; the app's CORS headers allow browser and non-browser clients to call them directly.

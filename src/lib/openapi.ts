@@ -135,57 +135,6 @@ function detailOperation(pathPrefix: string) {
   };
 }
 
-function downloadOperation(pathPrefix: string) {
-  return {
-    operationId: `${pathPrefix}DownloadPart`,
-    summary: "Download one canonical STEP file and increment its download count",
-    description:
-      "Local/dev deployments return the STEP bytes directly. Production deployments increment the internal download count and redirect to the commit-pinned GitHub LFS media URL for the canonical STEP file.",
-    parameters: [
-      {
-        name: "id",
-        in: "path",
-        required: true,
-        schema: { type: "string", pattern: "^[a-z0-9_]+$" },
-        example: partIdExample,
-      },
-    ],
-    responses: {
-      "200": {
-        description: "Canonical STEP file, returned directly by local/dev deployments.",
-        headers: {
-          "Content-Disposition": {
-            schema: { type: "string" },
-            description: "Attachment filename for the STEP file.",
-          },
-        },
-        content: {
-          "model/step": {
-            schema: { type: "string", format: "binary" },
-          },
-        },
-      },
-      "302": {
-        description: "Production redirect to the GitHub LFS media URL for the canonical STEP file.",
-        headers: {
-          Location: {
-            schema: { type: "string", format: "uri" },
-            description: "Commit-pinned GitHub media URL for the STEP file.",
-          },
-        },
-      },
-      "404": {
-        description: "Part not found.",
-        content: {
-          "application/json": {
-            schema: { $ref: "#/components/schemas/Error" },
-          },
-        },
-      },
-    },
-  };
-}
-
 export function buildOpenApiSpec() {
   const catalogMetadata = getCatalogMetadata();
 
@@ -194,7 +143,7 @@ export function buildOpenApiSpec() {
     info: {
       title: `${siteConfig.name} API`,
       version: "unreleased",
-      description: "Machine API for searching, filtering, and downloading standard mechanical STEP parts.",
+      description: "Machine API for searching, filtering, and discovering standard mechanical STEP parts.",
     },
     servers: [{ url: apiConfig.origin }],
     externalDocs: {
@@ -207,9 +156,6 @@ export function buildOpenApiSpec() {
       },
       "/v1/parts/{id}": {
         get: detailOperation("part"),
-      },
-      "/v1/parts/{id}/download": {
-        get: downloadOperation("part"),
       },
       "/v1/catalog/schema": {
         get: {
@@ -299,7 +245,6 @@ export function buildOpenApiSpec() {
             "sha256",
             "pageUrl",
             "apiUrl",
-            "downloadUrl",
           ],
           properties: {
             id: { type: "string" },
@@ -345,7 +290,6 @@ export function buildOpenApiSpec() {
             sha256: { type: ["string", "null"] },
             pageUrl: { type: "string", format: "uri" },
             apiUrl: { type: "string", format: "uri" },
-            downloadUrl: { type: "string", format: "uri" },
           },
         },
         FacetValue: {
@@ -422,7 +366,6 @@ export function buildOpenApiSpec() {
                   "pngUrl",
                   "pageUrl",
                   "apiUrl",
-                  "downloadUrl",
                 ],
                 properties: {
                   id: { type: "string" },
@@ -439,7 +382,6 @@ export function buildOpenApiSpec() {
                   },
                   pageUrl: { type: "string", format: "uri" },
                   apiUrl: { type: "string", format: "uri" },
-                  downloadUrl: { type: "string", format: "uri" },
                 },
               },
             },
