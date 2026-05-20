@@ -1,9 +1,9 @@
 import { Search } from "lucide-react";
 import { SiteFooter } from "@/components/site-footer";
 import { Skeleton } from "@/components/ui/skeleton";
-import { DEFAULT_PART_PAGE_SIZE } from "@/lib/part-query-constants";
+import { DEFAULT_DIRECTORY_PART_PAGE_SIZE } from "@/lib/part-query-constants";
 
-const cards = Array.from({ length: DEFAULT_PART_PAGE_SIZE });
+const cards = Array.from({ length: DEFAULT_DIRECTORY_PART_PAGE_SIZE });
 
 function HeaderSkeleton() {
   return (
@@ -78,7 +78,7 @@ function PartCardSkeleton({ index }: { index: number }) {
 function ResultsSkeleton() {
   return (
     <section className="min-w-0" aria-label="Loading part results">
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 sm:[grid-template-columns:repeat(auto-fill,minmax(min(100%,14rem),1fr))]">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
         {cards.map((_, index) => (
           <PartCardSkeleton key={index} index={index} />
         ))}

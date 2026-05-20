@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { DEFAULT_PART_PAGE_SIZE } from "../src/lib/part-query-constants.ts";
+import { DEFAULT_DIRECTORY_PART_PAGE_SIZE } from "../src/lib/part-query-constants.ts";
 import { SHOWCASE_PART_IDS } from "../src/lib/part-showcase.ts";
 
 function placeholders(values) {
@@ -17,9 +17,13 @@ function selectRowsByIds(db, ids) {
 }
 
 assert.equal(
-  SHOWCASE_PART_IDS.length,
-  DEFAULT_PART_PAGE_SIZE,
-  `Showcase should fill exactly one default ${DEFAULT_PART_PAGE_SIZE}-item directory page.`,
+  SHOWCASE_PART_IDS.length % 10,
+  0,
+  "Showcase length must fill complete rows at both 2-column and 5-column grid widths.",
+);
+assert.ok(
+  SHOWCASE_PART_IDS.length >= DEFAULT_DIRECTORY_PART_PAGE_SIZE,
+  `Showcase should cover at least one default ${DEFAULT_DIRECTORY_PART_PAGE_SIZE}-item directory page.`,
 );
 assert.equal(
   new Set(SHOWCASE_PART_IDS).size,

@@ -24,7 +24,11 @@ import { StepDownloadLink } from "@/components/step-download-link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { stepFileName } from "@/lib/part-files";
-import { DEFAULT_PART_PAGE, DEFAULT_PART_PAGE_SIZE } from "@/lib/part-query-constants";
+import {
+  DEFAULT_DIRECTORY_PART_PAGE_SIZE,
+  DEFAULT_PART_PAGE,
+  PART_PAGE_SIZE_OPTIONS,
+} from "@/lib/part-query-constants";
 import { cn } from "@/lib/utils";
 
 type PartDirectoryProps = {
@@ -52,10 +56,6 @@ const FACET_ORDER: FacetKey[] = ["categories", "families", "standards", "tags"];
 const DEFAULT_VISIBLE_FACETS = 10;
 const SEARCH_DEBOUNCE_MS = 200;
 const MAX_SELECTED_DOWNLOAD_PARTS = 50;
-const GRID_COLUMN_OPTIONS = [1, 2, 3, 4, 5] as const;
-const PAGE_SIZE_OPTIONS = [60, 120, 180].filter((pageSize) =>
-  GRID_COLUMN_OPTIONS.every((columns) => pageSize % columns === 0),
-);
 
 type OrbitPreviewComponent = ComponentType<{
   glbUrl: string;
@@ -111,11 +111,16 @@ function hasSerializedDirectoryState(filters: PartQueryFilters, page: number, pa
     Boolean(filters.q.trim()) ||
     hasSelectedFacetFilters(filters) ||
     page > 1 ||
-    pageSize !== DEFAULT_PART_PAGE_SIZE
+    pageSize !== DEFAULT_DIRECTORY_PART_PAGE_SIZE
   );
 }
 
-function buildQueryString(filters: PartQueryFilters, page: number, pageSize: number) {
+function buildQueryString(
+  filters: PartQueryFilters,
+  page: number,
+  pageSize: number,
+  options: { includeDefaultPageSize?: boolean } = {},
+) {
   const params = new URLSearchParams();
 
   if (filters.q.trim()) {
@@ -132,7 +137,7 @@ function buildQueryString(filters: PartQueryFilters, page: number, pageSize: num
     params.set("page", String(page));
   }
 
-  if (pageSize !== DEFAULT_PART_PAGE_SIZE) {
+  if (options.includeDefaultPageSize || pageSize !== DEFAULT_DIRECTORY_PART_PAGE_SIZE) {
     params.set("pageSize", String(pageSize));
   }
 
@@ -467,7 +472,11 @@ function Pagination({
   const hasPages = totalPages > 1;
   const firstItem = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const lastItem = Math.min(page * pageSize, total);
-  const selectedPageSize = PAGE_SIZE_OPTIONS.includes(pageSize) ? String(pageSize) : "";
+  const selectedPageSize = PART_PAGE_SIZE_OPTIONS.includes(
+    pageSize as (typeof PART_PAGE_SIZE_OPTIONS)[number],
+  )
+    ? String(pageSize)
+    : String(DEFAULT_DIRECTORY_PART_PAGE_SIZE);
 
   const commitPageEntry = (input: HTMLInputElement) => {
     const parsedPage = Number.parseInt(input.value, 10);
@@ -509,7 +518,7 @@ function Pagination({
                   {pageSize}
                 </option>
               )}
-              {PAGE_SIZE_OPTIONS.map((option) => (
+              {PART_PAGE_SIZE_OPTIONS.map((option) => (
                 <option key={option} value={option}>
                   {option}
                 </option>
@@ -617,8 +626,15 @@ export function PartDirectory({ initialResult }: PartDirectoryProps) {
   );
   const allVisiblePartsSelected =
     visiblePartIds.length > 0 && visiblePartIds.every((partId) => selectedPartIdSet.has(partId));
-  const queryString = useMemo(() => buildQueryString(filters, page, pageSize), [filters, page, pageSize]);
-  const loadedQueryStringRef = useRef(queryString);
+  const directoryQueryString = useMemo(
+    () => buildQueryString(filters, page, pageSize),
+    [filters, page, pageSize],
+  );
+  const apiQueryString = useMemo(
+    () => buildQueryString(filters, page, pageSize, { includeDefaultPageSize: true }),
+    [filters, page, pageSize],
+  );
+  const loadedQueryStringRef = useRef(apiQueryString);
 
   const commitQuery = useCallback((query: string) => {
     setFilters((currentFilters) =>
@@ -640,8 +656,8 @@ export function PartDirectory({ initialResult }: PartDirectoryProps) {
   }, [commitQuery, filters.q, searchInput]);
 
   useEffect(() => {
-    replaceDirectoryUrl(pathname, queryString);
-  }, [pathname, queryString]);
+    replaceDirectoryUrl(pathname, directoryQueryString);
+  }, [pathname, directoryQueryString]);
 
   useEffect(() => {
     if (!didMountRef.current) {
@@ -649,7 +665,7 @@ export function PartDirectory({ initialResult }: PartDirectoryProps) {
       return;
     }
 
-    if (queryString === loadedQueryStringRef.current) {
+    if (apiQueryString === loadedQueryStringRef.current) {
       return;
     }
 
@@ -665,7 +681,7 @@ export function PartDirectory({ initialResult }: PartDirectoryProps) {
       setError(null);
 
       try {
-        const response = await fetch(`/v1/parts${queryString ? `?${queryString}` : ""}`, {
+        const response = await fetch(`/v1/parts?${apiQueryString}`, {
           signal: controller.signal,
         });
 
@@ -678,6 +694,7 @@ export function PartDirectory({ initialResult }: PartDirectoryProps) {
           nextResult.filters,
           nextResult.page,
           nextResult.pageSize,
+          { includeDefaultPageSize: true },
         );
         setResult(nextResult);
         setPageSize(nextResult.pageSize);
@@ -701,7 +718,7 @@ export function PartDirectory({ initialResult }: PartDirectoryProps) {
       cancelled = true;
       controller.abort();
     };
-  }, [filters.q, page, queryString, searchInput]);
+  }, [apiQueryString, filters.q, page, searchInput]);
 
   const updateQuery = (query: string) => {
     setSearchInput(query);
@@ -735,7 +752,7 @@ export function PartDirectory({ initialResult }: PartDirectoryProps) {
     setSearchInput("");
     setFilters(emptyFilters());
     setPage(DEFAULT_PART_PAGE);
-    setPageSize(DEFAULT_PART_PAGE_SIZE);
+    setPageSize(DEFAULT_DIRECTORY_PART_PAGE_SIZE);
   }, []);
 
   const togglePartSelection = useCallback((partId: string, isSelected: boolean) => {
@@ -969,7 +986,7 @@ export function PartDirectory({ initialResult }: PartDirectoryProps) {
           {result.items.length > 0 ? (
             <div
               className={cn(
-                "grid grid-cols-2 gap-3 sm:gap-4 sm:[grid-template-columns:repeat(auto-fill,minmax(min(100%,14rem),1fr))]",
+                "grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5",
                 isLoading ? "opacity-60" : "",
               )}
             >

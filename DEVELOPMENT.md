@@ -117,7 +117,7 @@ Query parameters:
 - `tag`: repeated supplemental tag filter for reusable type, function, material, interface, or feature labels
 - `category`, `family`, `standard`: repeated filters for dedicated metadata fields
 - `page`: 1-based page number
-- `pageSize`: defaults to 60 and is capped at 200
+- `pageSize`: API requests default to 100 and are capped at 500; the web directory defaults to 50
 
 Additional machine-readable surfaces:
 
