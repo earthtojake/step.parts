@@ -83,16 +83,16 @@ For catalog generation, preview assets, validation, and deployment notes, see [`
 
 ## 🧪 API
 
-The public API lives under `https://api.step.parts/v1`. The app also uses the same `/v1` routes locally for server-side search, filtering, downloads, and pagination.
+The public API lives under `https://www.step.parts/v1`. The app also uses the same `/v1` routes locally for server-side search, filtering, downloads, and pagination.
 
 Common lookups:
 
-- `https://api.step.parts/v1/parts?pageSize=100`
-- `https://api.step.parts/v1/parts?q=M3&tag=screw&page=2`
-- `https://api.step.parts/v1/parts?category=fastener&family=socket-head-cap-screw&standard=ISO%204762`
-- `https://api.step.parts/v1/parts?q=lengthMm%2012`
+- `https://www.step.parts/v1/parts?pageSize=100`
+- `https://www.step.parts/v1/parts?q=M3&tag=screw&page=2`
+- `https://www.step.parts/v1/parts?category=fastener&family=socket-head-cap-screw&standard=ISO%204762`
+- `https://www.step.parts/v1/parts?q=lengthMm%2012`
 
-Machine-readable docs are available at `https://api.step.parts/v1/openapi.json`, `https://api.step.parts/v1/catalog/schema`, and `https://api.step.parts/v1/catalog/parts.index.json`.
+Machine-readable docs are available at `https://www.step.parts/v1/openapi.json`, `https://www.step.parts/v1/catalog/schema`, and `https://www.step.parts/v1/catalog/parts.index.json`.
 
 ## 🌐 License
 
