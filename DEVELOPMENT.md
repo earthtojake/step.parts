@@ -109,7 +109,7 @@ The sync command uploads immutable public assets at `preview/glb/{id}-{stepSha25
 
 The public API lives under `https://api.step.parts/v1`. All `/v1` responses include permissive CORS headers for external tools and agents.
 
-`GET /v1/parts` returns `catalog` freshness metadata, `items`, pagination metadata, active filters, and facet counts. Unfiltered results start with a fixed 60-part showcase, then continue in stable source catalog order. Filtered results are ordered by stable source catalog order. Facet counts are global unless a category is selected; then `tag`, `family`, and `standard` facets are scoped to the selected categories while category options stay global.
+`GET /v1/parts` returns `catalog` freshness metadata, `items`, pagination metadata, active filters, and facet counts. Unfiltered results start with a fixed 100-part showcase, then continue in stable source catalog order. Filtered results are ordered by stable source catalog order. Facet counts are global unless a category is selected; then `tag`, `family`, and `standard` facets are scoped to the selected categories while category options stay global.
 
 Query parameters:
 
@@ -117,7 +117,7 @@ Query parameters:
 - `tag`: repeated supplemental tag filter for reusable type, function, material, interface, or feature labels
 - `category`, `family`, `standard`: repeated filters for dedicated metadata fields
 - `page`: 1-based page number
-- `pageSize`: API requests default to 100 and are capped at 500; the web directory defaults to 50
+- `pageSize`: API requests default to 100 and are capped at 500; the web directory defaults to 100
 
 Additional machine-readable surfaces:
 

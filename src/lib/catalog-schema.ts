@@ -336,7 +336,7 @@ export function buildCatalogSchema() {
       facetSemantics:
         "Facet counts are global unless one or more categories are selected; then tag, family, and standard facets are scoped to the selected categories. Other facet filters do not scope facet counts.",
       ordering:
-        "Unfiltered API results start with a fixed 60-part showcase, then continue in stable source catalog order. Filtered results are ordered by stable source catalog order.",
+        "Unfiltered API results start with a fixed 100-part showcase, then continue in stable source catalog order. Filtered results are ordered by stable source catalog order.",
       categories: buildCategoryDefinitions(parts),
       families: buildFamilyAttributeDefinitions(parts),
     },

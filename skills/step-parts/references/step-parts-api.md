@@ -22,7 +22,7 @@ Default to the API origin `https://api.step.parts`. Use a different origin only 
 - `page`: 1-based page number.
 - `pageSize`: default `100`, max `500`.
 
-Unfiltered results start with a fixed 60-part showcase, then continue in stable source catalog order. Filtered results are ordered by stable source catalog order.
+Unfiltered results start with a fixed 100-part showcase, then continue in stable source catalog order. Filtered results are ordered by stable source catalog order.
 
 Examples:
 

@@ -59,7 +59,7 @@ The paginated API returns matching records with absolute pageUrl, apiUrl, glbUrl
 - page: 1-based result page
 - pageSize: result page size; defaults to ${DEFAULT_PART_PAGE_SIZE} and is capped at ${MAX_PART_PAGE_SIZE}
 
-Unfiltered results start with a fixed 60-part showcase, then continue in stable source catalog order. Filtered results are ordered by stable source catalog order.
+Unfiltered results start with a fixed 100-part showcase, then continue in stable source catalog order. Filtered results are ordered by stable source catalog order.
 
 Examples:
 
