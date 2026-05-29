@@ -19,7 +19,7 @@
   <a href="DEVELOPMENT.md#preview-assets"><img alt="Assets" src="https://img.shields.io/badge/previews-Vercel%20Blob-000000"></a>
 </p>
 
-<p align="center">12,000+ open source STEP parts for your next CAD project</p>
+<p align="center">16,000+ open source STEP parts for your next CAD project</p>
 
 ## 🧱 Parts
 
