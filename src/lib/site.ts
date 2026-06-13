@@ -18,8 +18,8 @@ function normalizeOrigin(value: string | undefined, fallback: string) {
 
 export const siteConfig = {
   name: "step.parts",
-  title: "step.parts | 12,000+ open source STEP parts for your next CAD project",
-  description: "12,000+ open source STEP parts for your next CAD project",
+  title: "step.parts | 16,000+ open source STEP parts for your next CAD project",
+  description: "16,000+ open source STEP parts for your next CAD project",
   keywords: [
     "STEP files",
     "CAD parts",
