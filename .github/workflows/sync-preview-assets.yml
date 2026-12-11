@@ -16,7 +16,8 @@ concurrency:
 
 jobs:
   sync:
-    runs-on: ubuntu-latest
+    # Playwright's Chromium install supports Ubuntu 24.04, not newer runner images.
+    runs-on: ubuntu-24.04
     env:
       GITHUB_TOKEN: ${{ github.token }}
       STEP_PARTS_EXPORT_CONCURRENCY: "2"
