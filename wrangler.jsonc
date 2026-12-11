@@ -24,7 +24,12 @@
   "observability": {
     "enabled": true
   },
-  "workers_dev": true,
+  "routes": [
+    { "pattern": "step.parts", "custom_domain": true },
+    { "pattern": "www.step.parts", "custom_domain": true },
+    { "pattern": "api.step.parts", "custom_domain": true }
+  ],
+  "workers_dev": false,
   "preview_urls": true,
   "previews": {}
 }
