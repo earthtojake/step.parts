@@ -68,7 +68,7 @@ export function previewAssetUrl(baseUrl, assetPath) {
   return new URL(assetPath, `${normalizeBaseUrl(baseUrl)}/`).toString();
 }
 
-async function headPublishedAsset(baseUrl, assetPath, attempts = 3) {
+async function headPublishedAsset(baseUrl, assetPath, attempts = 6) {
   // A unique query string keeps edge-cached 404s from hiding a fresh upload.
   const url = `${previewAssetUrl(baseUrl, assetPath)}?check=${Date.now().toString(36)}`;
 
@@ -84,7 +84,8 @@ async function headPublishedAsset(baseUrl, assetPath, attempts = 3) {
       return { size: Number(response.headers.get("content-length") ?? 0) };
     } catch (error) {
       if (attempt >= attempts) {
-        throw new Error(`${assetPath}: published preview check failed: ${error.message}`);
+        const cause = error.cause ? ` (${error.cause.code ?? error.cause.message ?? error.cause})` : "";
+        throw new Error(`${assetPath}: published preview check failed: ${error.message}${cause}`);
       }
       await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt));
     }
@@ -92,7 +93,7 @@ async function headPublishedAsset(baseUrl, assetPath, attempts = 3) {
 }
 
 // Returns a Map of published asset path -> { size } for the given paths.
-export async function readPublishedPreviewAssets(assetPaths, { baseUrl = previewBaseUrl(), concurrency = 32 } = {}) {
+export async function readPublishedPreviewAssets(assetPaths, { baseUrl = previewBaseUrl(), concurrency = 16 } = {}) {
   const published = new Map();
   let index = 0;
 
