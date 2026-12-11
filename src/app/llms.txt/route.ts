@@ -4,10 +4,10 @@ import { DEFAULT_PART_PAGE_SIZE, MAX_PART_PAGE_SIZE } from "@/lib/part-query";
 import { getParts } from "@/lib/parts";
 import { absoluteUrl, apiUrl, siteConfig } from "@/lib/site";
 
-export function GET() {
+export async function GET() {
   const exampleId = "din913_set_screw_m3x3";
-  const catalogMetadata = getCatalogMetadata();
-  const parts = getParts();
+  const catalogMetadata = await getCatalogMetadata();
+  const parts = await getParts();
   const body = `# ${siteConfig.name}
 
 ${siteConfig.description}
@@ -37,8 +37,8 @@ API catalog records contain:
 - productPage: optional product page URL for the STEP file
 - attributes: part-specific scalar facts such as thread, lengthMm, bore1Mm, material, profileSeries, or slotSizeMm
 - stepUrl: URL for the canonical STEP file; local/dev resolves through /step/{id}.step and production uses a commit-pinned GitHub LFS media URL
-- glbUrl: absolute Vercel Blob URL for the GLB preview
-- pngUrl: absolute Vercel Blob URL for the PNG thumbnail
+- glbUrl: absolute public URL for the GLB preview (https://files.step.parts)
+- pngUrl: absolute public URL for the PNG thumbnail (https://files.step.parts)
 - byteSize: STEP file size in bytes
 - sha256: STEP file SHA-256 checksum
 

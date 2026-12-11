@@ -1,16 +1,16 @@
 import { readAllCatalogParts, readCatalogPart } from "@/lib/catalog-db";
 
-export function getParts() {
+export async function getParts() {
   return readAllCatalogParts();
 }
 
-export function getPart(id: string) {
+export async function getPart(id: string) {
   return readCatalogPart(id);
 }
 
-export function getTagCounts() {
+export async function getTagCounts() {
   const counts = new Map<string, number>();
-  for (const part of getParts()) {
+  for (const part of await getParts()) {
     for (const tag of part.tags) {
       counts.set(tag, (counts.get(tag) ?? 0) + 1);
     }

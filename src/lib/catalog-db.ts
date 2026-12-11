@@ -1,10 +1,10 @@
-import { createHash } from "node:crypto";
-import { readFileSync, statSync, type Stats } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
-import { blobAssetUrl } from "@/lib/blob-assets";
-import { catalogDbPathCandidates, resolveCatalogDbPath } from "@/lib/catalog-path";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { stepUrlForId } from "@/lib/part-download";
+import { previewAssetUrl } from "@/lib/preview-assets";
 import type { Part } from "@/types/part";
+
+// Generated from catalog/parts.sqlite by scripts/runtime-catalog.mjs.
+export const RUNTIME_CATALOG_ASSET_PATH = "/_catalog/parts.json";
 
 export type CatalogDbRow = {
   id: string;
@@ -24,137 +24,147 @@ export type CatalogDbRow = {
   search_text: string;
   step_byte_size: number;
   step_sha256: string;
-  step_geometry_sha256: string;
 };
 
 export type CatalogFileInfo = {
-  path: string;
-  stats: Stats;
   sha256: string;
+  lastModified: Date;
 };
 
-type CatalogDbSignature = {
-  path: string;
-  dev: number;
-  ino: number;
-  size: number;
-  mtimeMs: number;
+type RuntimeCatalogFile = {
+  sha256: string;
+  lastModified: string;
+  columns: (keyof CatalogDbRow)[];
+  rows: unknown[][];
 };
 
-type CatalogDbState = {
-  db: DatabaseSync;
-  fileInfo?: CatalogFileInfo;
+export type Catalog = {
+  fileInfo: CatalogFileInfo;
+  // Rows in source_order, the catalog's canonical order.
+  rows: CatalogDbRow[];
+  rowsById: Map<string, CatalogDbRow>;
+  tagsById: Map<string, string[]>;
   parts?: Part[];
-  signature: CatalogDbSignature;
-  stats: Stats;
+  memo: Map<string, unknown>;
 };
 
-const globalCatalogDb = globalThis as typeof globalThis & {
-  __stepPartsCatalogDb?: DatabaseSync;
-  __stepPartsCatalogState?: CatalogDbState;
+type CatalogCache = {
+  catalog?: Catalog;
+  loading?: Promise<Catalog>;
+  localMtimeMs?: number;
 };
 
-function catalogSignature(path: string) {
-  const stats = statSync(path);
+const globalCatalog = globalThis as typeof globalThis & {
+  __stepPartsCatalog?: CatalogCache;
+};
+
+function catalogCache() {
+  globalCatalog.__stepPartsCatalog ??= {};
+  return globalCatalog.__stepPartsCatalog;
+}
+
+function parseRuntimeCatalog(text: string): Catalog {
+  const file = JSON.parse(text) as RuntimeCatalogFile;
+  const rows = file.rows.map((values) => {
+    const row: Record<string, unknown> = {};
+    file.columns.forEach((column, index) => {
+      row[column] = values[index];
+    });
+    return row as CatalogDbRow;
+  });
 
   return {
-    signature: {
-      path,
-      dev: stats.dev,
-      ino: stats.ino,
-      size: stats.size,
-      mtimeMs: stats.mtimeMs,
+    fileInfo: {
+      sha256: file.sha256,
+      lastModified: new Date(file.lastModified),
     },
-    stats,
+    rows,
+    rowsById: new Map(rows.map((row) => [row.id, row])),
+    tagsById: new Map(rows.map((row) => [row.id, JSON.parse(row.tags_json) as string[]])),
+    memo: new Map(),
   };
 }
 
-function sameCatalogSignature(a: CatalogDbSignature, b: CatalogDbSignature) {
-  return (
-    a.path === b.path &&
-    a.dev === b.dev &&
-    a.ino === b.ino &&
-    a.size === b.size &&
-    a.mtimeMs === b.mtimeMs
-  );
-}
+function cloudflareAssets() {
+  if (process.env.NODE_ENV === "development") {
+    return null;
+  }
 
-function closeCatalogDb(db: DatabaseSync | undefined) {
   try {
-    db?.close();
+    return getCloudflareContext().env.ASSETS ?? null;
   } catch {
-    // A stale dev-server handle may already be closed by a hot reload path.
+    // Not running on Workers: next build prerendering or a local Node server.
+    return null;
   }
 }
 
-function openCatalogDb(catalogDbPath: string) {
+async function readLocalRuntimeCatalog(cache: CatalogCache) {
+  const [{ readFile, stat }, path] = await Promise.all([import("node:fs/promises"), import("node:path")]);
+  const filePath = path.join(process.cwd(), "public", RUNTIME_CATALOG_ASSET_PATH);
+
+  let stats;
   try {
-    return new DatabaseSync(catalogDbPath, { readOnly: true });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    stats = await stat(filePath);
+  } catch {
     throw new Error(
-      `Unable to open catalog SQLite database at ${catalogDbPath}: ${message}. Checked: ${catalogDbPathCandidates().join(", ")}`,
+      `Missing runtime catalog at public${RUNTIME_CATALOG_ASSET_PATH}. Run node scripts/runtime-catalog.mjs (npm run dev and npm run build do this).`,
     );
   }
-}
 
-function getCatalogState() {
-  const catalogDbPath = resolveCatalogDbPath();
-  const { signature, stats } = catalogSignature(catalogDbPath);
-  const cached = globalCatalogDb.__stepPartsCatalogState;
-
-  if (cached && sameCatalogSignature(cached.signature, signature)) {
-    return cached;
+  if (cache.catalog && cache.localMtimeMs === stats.mtimeMs) {
+    return cache.catalog;
   }
 
-  const db = openCatalogDb(catalogDbPath);
-  closeCatalogDb(cached?.db);
-  closeCatalogDb(globalCatalogDb.__stepPartsCatalogDb);
-  delete globalCatalogDb.__stepPartsCatalogDb;
+  const catalog = parseRuntimeCatalog(await readFile(filePath, "utf8"));
+  cache.localMtimeMs = stats.mtimeMs;
+  return catalog;
+}
 
-  const nextState: CatalogDbState = {
-    db,
-    signature,
-    stats,
-  };
+async function loadCatalog(cache: CatalogCache) {
+  const assets = cloudflareAssets();
 
-  globalCatalogDb.__stepPartsCatalogState = nextState;
-  return nextState;
+  if (!assets) {
+    return readLocalRuntimeCatalog(cache);
+  }
+
+  const response = await assets.fetch(new Request(`https://assets.local${RUNTIME_CATALOG_ASSET_PATH}`));
+  if (!response.ok) {
+    throw new Error(`Unable to load runtime catalog asset: ${response.status} ${response.statusText}`);
+  }
+
+  return parseRuntimeCatalog(await response.text());
+}
+
+export async function getCatalog(): Promise<Catalog> {
+  const cache = catalogCache();
+
+  // Local Node servers pick up a regenerated catalog; Workers load it once per isolate.
+  if (cache.catalog && (cache.localMtimeMs === undefined || process.env.NODE_ENV !== "development")) {
+    return cache.catalog;
+  }
+
+  cache.loading ??= loadCatalog(cache)
+    .then((catalog) => {
+      cache.catalog = catalog;
+      return catalog;
+    })
+    .finally(() => {
+      cache.loading = undefined;
+    });
+
+  return cache.loading;
 }
 
 export function glbUrlForRow(row: Pick<CatalogDbRow, "id" | "step_sha256">) {
-  return blobAssetUrl("glb", row.id, row.step_sha256);
+  return previewAssetUrl("glb", row.id, row.step_sha256);
 }
 
 export function pngUrlForRow(row: Pick<CatalogDbRow, "id" | "step_sha256">) {
-  return blobAssetUrl("png", row.id, row.step_sha256);
+  return previewAssetUrl("png", row.id, row.step_sha256);
 }
 
 function parseJson<T>(value: string): T {
   return JSON.parse(value) as T;
-}
-
-function readCatalogRowsFromState(state: CatalogDbState) {
-  return state.db.prepare("SELECT * FROM parts ORDER BY source_order").all() as CatalogDbRow[];
-}
-
-function readCatalogPartsFromState(state: CatalogDbState) {
-  state.parts ??= readCatalogRowsFromState(state).map(partFromCatalogRow);
-  return state.parts;
-}
-
-function catalogFileInfoFromState(state: CatalogDbState) {
-  if (!state.fileInfo) {
-    const catalogBytes = readFileSync(state.signature.path);
-
-    state.fileInfo = {
-      path: state.signature.path,
-      stats: state.stats,
-      sha256: createHash("sha256").update(catalogBytes).digest("hex"),
-    };
-  }
-
-  return state.fileInfo;
 }
 
 export function partFromCatalogRow(row: CatalogDbRow): Part {
@@ -186,34 +196,17 @@ export function partFromCatalogRow(row: CatalogDbRow): Part {
   };
 }
 
-export function getCatalogDb() {
-  return getCatalogState().db;
+export async function getCatalogFileInfo() {
+  return (await getCatalog()).fileInfo;
 }
 
-export function getCatalogFileInfo() {
-  return catalogFileInfoFromState(getCatalogState());
+export async function readAllCatalogParts() {
+  const catalog = await getCatalog();
+  catalog.parts ??= catalog.rows.map(partFromCatalogRow);
+  return catalog.parts;
 }
 
-export function getCatalogSnapshot() {
-  const state = getCatalogState();
-
-  return {
-    fileInfo: catalogFileInfoFromState(state),
-    parts: readCatalogPartsFromState(state),
-  };
-}
-
-export function readAllCatalogRows() {
-  return readCatalogRowsFromState(getCatalogState());
-}
-
-export function readAllCatalogParts() {
-  return readCatalogPartsFromState(getCatalogState());
-}
-
-export function readCatalogPart(id: string) {
-  const row = getCatalogState().db
-    .prepare("SELECT * FROM parts WHERE id = ?")
-    .get(id) as CatalogDbRow | undefined;
+export async function readCatalogPart(id: string) {
+  const row = (await getCatalog()).rowsById.get(id);
   return row ? partFromCatalogRow(row) : null;
 }

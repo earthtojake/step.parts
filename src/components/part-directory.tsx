@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { type ComponentType, type FocusEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { track } from "@vercel/analytics";
 import {
   Check,
   ChevronDown,
@@ -434,13 +433,6 @@ function PartCard({
         <StepDownloadLink
           href={stepUrl}
           fileName={stepName}
-          partId={part.id}
-          partName={part.name}
-          category={part.category}
-          family={part.family}
-          standard={part.standard?.designation}
-          byteSize={part.byteSize}
-          source="directory_card"
           aria-label={`Download STEP for ${part.name}`}
         >
           <Download className="size-3.5" />
@@ -825,11 +817,6 @@ export function PartDirectory({ initialResult }: PartDirectoryProps) {
         link.click();
         link.remove();
       }
-
-      track("Selected Step Files Download", {
-        part_count: selectedPartIds.length,
-        source: "directory",
-      });
     } catch {
       setSelectedDownloadError("Could not download selected parts.");
     } finally {

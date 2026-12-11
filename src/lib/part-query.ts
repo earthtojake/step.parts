@@ -1,6 +1,5 @@
-import type { DatabaseSync } from "node:sqlite";
 import { serializePartsForAgent } from "@/lib/agent-parts";
-import { getCatalogDb, partFromCatalogRow, type CatalogDbRow } from "@/lib/catalog-db";
+import { getCatalog, partFromCatalogRow, type Catalog, type CatalogDbRow } from "@/lib/catalog-db";
 import { getCatalogMetadata } from "@/lib/catalog-metadata";
 import {
   DEFAULT_PART_PAGE,
@@ -87,137 +86,153 @@ function parsePageSize(input: PartQueryInput) {
   );
 }
 
-function placeholders(values: unknown[]) {
-  return values.map(() => "?").join(", ");
-}
+type RowFilter = (row: CatalogDbRow) => boolean;
 
 function normalizedValues(values: string[]) {
   return values.map(normalize).filter(Boolean);
 }
 
-function addInClause(clauses: string[], params: unknown[], column: string, values: string[]) {
-  const normalized = normalizedValues(values);
-  if (normalized.length === 0) {
-    return;
-  }
-
-  clauses.push(`${column} IN (${placeholders(normalized)})`);
-  params.push(...normalized);
+// SQLite's built-in lower() folds ASCII letters only.
+function sqliteLower(value: string) {
+  return value.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
 }
 
-function buildWhere(filters: PartQueryFilters) {
-  const clauses: string[] = [];
-  const params: unknown[] = [];
+function buildWhere(catalog: Catalog, filters: PartQueryFilters): RowFilter | null {
+  const predicates: RowFilter[] = [];
   const tokens = filters.q.toLowerCase().trim().split(/\s+/).filter(Boolean);
 
   for (const token of tokens) {
-    clauses.push("instr(search_text, ?) > 0");
-    params.push(token);
+    predicates.push((row) => row.search_text.includes(token));
   }
 
-  addInClause(clauses, params, "category", filters.categories);
-  addInClause(clauses, params, "family", filters.families);
+  const categories = new Set(normalizedValues(filters.categories));
+  if (categories.size > 0) {
+    predicates.push((row) => categories.has(row.category));
+  }
+
+  const families = new Set(normalizedValues(filters.families));
+  if (families.size > 0) {
+    predicates.push((row) => row.family !== null && families.has(row.family));
+  }
 
   const standards = normalizedValues(filters.standards);
   if (standards.length > 0) {
-    clauses.push(
-      `(${standards
-        .map(
-          () =>
-            "(lower(coalesce(standard_designation, '')) = ? OR lower(coalesce(standard_body, '') || coalesce(standard_number, '')) = ? OR lower(coalesce(standard_body, '') || ' ' || coalesce(standard_number, '')) = ?)",
-        )
-        .join(" OR ")})`,
-    );
-    for (const standard of standards) {
-      params.push(standard, standard, standard);
-    }
+    predicates.push((row) => {
+      const body = row.standard_body ?? "";
+      const number = row.standard_number ?? "";
+      const forms = [
+        sqliteLower(row.standard_designation ?? ""),
+        sqliteLower(body + number),
+        sqliteLower(`${body} ${number}`),
+      ];
+      return standards.some((standard) => forms.includes(standard));
+    });
   }
 
-  const tags = normalizedValues(filters.tags);
-  if (tags.length > 0) {
-    clauses.push(
-      `EXISTS (SELECT 1 FROM json_each(parts.tags_json) AS tag WHERE lower(tag.value) IN (${placeholders(tags)}))`,
-    );
-    params.push(...tags);
+  const tags = new Set(normalizedValues(filters.tags));
+  if (tags.size > 0) {
+    predicates.push((row) => tagsForRow(catalog, row).some((tag) => tags.has(sqliteLower(tag))));
   }
 
-  return {
-    sql: clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "",
-    params,
-  };
+  if (predicates.length === 0) {
+    return null;
+  }
+
+  return (row) => predicates.every((predicate) => predicate(row));
 }
 
-function buildCategoryOnlyWhere(filters: PartQueryFilters) {
-  const clauses: string[] = [];
-  const params: unknown[] = [];
-  addInClause(clauses, params, "category", filters.categories);
+function buildCategoryOnlyWhere(filters: PartQueryFilters): RowFilter | null {
+  const categories = new Set(normalizedValues(filters.categories));
+  return categories.size > 0 ? (row) => categories.has(row.category) : null;
+}
 
-  return {
-    sql: clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "",
-    params,
-  };
+function tagsForRow(catalog: Catalog, row: CatalogDbRow) {
+  return catalog.tagsById.get(row.id) ?? [];
+}
+
+function filterRows(catalog: Catalog, where: RowFilter | null) {
+  return where ? catalog.rows.filter(where) : catalog.rows;
 }
 
 function sortFacets(a: PartFacet, b: PartFacet) {
   return b.count - a.count || a.value.localeCompare(b.value);
 }
 
-function plainFacet(row: PartFacet): PartFacet {
+function binaryCompare(a: string, b: string) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+// Equivalent of SELECT value, COUNT(*) ... GROUP BY value: groups come out in
+// binary order, then the stable facet sort orders them for display.
+function facetsFromCounts(counts: Map<string, number>) {
+  return Array.from(counts.entries())
+    .sort(([a], [b]) => binaryCompare(a, b))
+    .map(([value, count]): PartFacet => ({ value, count }))
+    .sort(sortFacets);
+}
+
+function countScalarFacet(rows: CatalogDbRow[], column: "category" | "family" | "standard_designation") {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const value = row[column];
+    if (value !== null) {
+      counts.set(value, (counts.get(value) ?? 0) + 1);
+    }
+  }
+  return facetsFromCounts(counts);
+}
+
+function countTagFacet(catalog: Catalog, rows: CatalogDbRow[]) {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    for (const tag of tagsForRow(catalog, row)) {
+      counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    }
+  }
+  return facetsFromCounts(counts);
+}
+
+type FacetSet = PartQueryResult["facets"];
+
+function buildFacets(catalog: Catalog, rows: CatalogDbRow[]): FacetSet {
   return {
-    value: row.value,
-    count: row.count,
+    tags: countTagFacet(catalog, rows),
+    categories: countScalarFacet(rows, "category"),
+    families: countScalarFacet(rows, "family"),
+    standards: countScalarFacet(rows, "standard_designation"),
   };
 }
 
-function countScalarFacet(db: DatabaseSync, column: string, whereSql: string, params: unknown[]) {
-  const rows = db
-    .prepare(
-      `SELECT ${column} AS value, COUNT(*) AS count
-       FROM parts
-       ${whereSql}
-       ${whereSql ? "AND" : "WHERE"} ${column} IS NOT NULL
-       GROUP BY ${column}`,
-    )
-    .all(...params) as PartFacet[];
-
-  return rows.map(plainFacet).sort(sortFacets);
-}
-
-function countTagFacet(db: DatabaseSync, whereSql: string, params: unknown[]) {
-  const rows = db
-    .prepare(
-      `SELECT tag.value AS value, COUNT(*) AS count
-       FROM parts, json_each(parts.tags_json) AS tag
-       ${whereSql}
-       GROUP BY tag.value`,
-    )
-    .all(...params) as PartFacet[];
-
-  return rows.map(plainFacet).sort(sortFacets);
-}
-
-function buildFacets(db: DatabaseSync, whereSql: string, params: unknown[]) {
+function cloneFacets(facets: FacetSet): FacetSet {
   return {
-    tags: countTagFacet(db, whereSql, params),
-    categories: countScalarFacet(db, "category", whereSql, params),
-    families: countScalarFacet(db, "family", whereSql, params),
-    standards: countScalarFacet(db, "standard_designation", whereSql, params),
+    tags: facets.tags.map((facet) => ({ ...facet })),
+    categories: facets.categories.map((facet) => ({ ...facet })),
+    families: facets.families.map((facet) => ({ ...facet })),
+    standards: facets.standards.map((facet) => ({ ...facet })),
   };
 }
 
-function buildFilterFacets(db: DatabaseSync, filters: PartQueryFilters) {
-  const globalFacets = buildFacets(db, "", []);
+function globalFacets(catalog: Catalog) {
+  let facets = catalog.memo.get("globalFacets") as FacetSet | undefined;
+  if (!facets) {
+    facets = buildFacets(catalog, catalog.rows);
+    catalog.memo.set("globalFacets", facets);
+  }
+  return cloneFacets(facets);
+}
+
+function buildFilterFacets(catalog: Catalog, filters: PartQueryFilters) {
+  const global = globalFacets(catalog);
 
   if (filters.categories.length === 0) {
-    return globalFacets;
+    return global;
   }
 
-  const categoryWhere = buildCategoryOnlyWhere(filters);
-  const categoryFacets = buildFacets(db, categoryWhere.sql, categoryWhere.params);
+  const categoryFacets = buildFacets(catalog, filterRows(catalog, buildCategoryOnlyWhere(filters)));
 
   return {
     ...categoryFacets,
-    categories: globalFacets.categories,
+    categories: global.categories,
   };
 }
 
@@ -231,51 +246,32 @@ function hasActiveFilters(filters: PartQueryFilters) {
   );
 }
 
-function selectRowsBySourceOrder(
-  db: DatabaseSync,
-  where: { sql: string; params: unknown[] },
-  limit: number,
-  offset: number,
-) {
-  return db
-    .prepare(`SELECT * FROM parts ${where.sql} ORDER BY source_order LIMIT ? OFFSET ?`)
-    .all(...where.params, limit, offset) as CatalogDbRow[];
-}
-
-function selectRowsByIds(db: DatabaseSync, ids: string[]) {
-  if (ids.length === 0) {
-    return [];
-  }
-
+function selectRowsByIds(catalog: Catalog, ids: string[]) {
   const idOrder = new Map(ids.map((id, index) => [id, index]));
-  const rows = db
-    .prepare(`SELECT * FROM parts WHERE id IN (${placeholders(ids)})`)
-    .all(...ids) as CatalogDbRow[];
+  const rows = Array.from(new Set(ids))
+    .map((id) => catalog.rowsById.get(id))
+    .filter((row): row is CatalogDbRow => Boolean(row));
 
   return rows.sort((a, b) => (idOrder.get(a.id) ?? 0) - (idOrder.get(b.id) ?? 0));
 }
 
 function selectRowsBySourceOrderExcludingIds(
-  db: DatabaseSync,
+  catalog: Catalog,
   excludedIds: readonly string[],
   limit: number,
   offset: number,
 ) {
-  const whereSql =
-    excludedIds.length > 0 ? `WHERE id NOT IN (${placeholders([...excludedIds])})` : "";
-  const params = [...excludedIds, limit, offset];
-
-  return db
-    .prepare(`SELECT * FROM parts ${whereSql} ORDER BY source_order LIMIT ? OFFSET ?`)
-    .all(...params) as CatalogDbRow[];
+  const excluded = new Set(excludedIds);
+  const rows = excluded.size > 0 ? catalog.rows.filter((row) => !excluded.has(row.id)) : catalog.rows;
+  return rows.slice(offset, offset + limit);
 }
 
-function selectRowsByShowcaseOrder(db: DatabaseSync, limit: number, offset: number) {
+function selectRowsByShowcaseOrder(catalog: Catalog, limit: number, offset: number) {
   const showcasePageIds =
     offset < SHOWCASE_PART_IDS.length
       ? SHOWCASE_PART_IDS.slice(offset, offset + limit)
       : [];
-  const showcaseRows = selectRowsByIds(db, [...showcasePageIds]);
+  const showcaseRows = selectRowsByIds(catalog, [...showcasePageIds]);
   const remaining = limit - showcaseRows.length;
 
   if (remaining <= 0) {
@@ -285,7 +281,7 @@ function selectRowsByShowcaseOrder(db: DatabaseSync, limit: number, offset: numb
   const sourceOffset = Math.max(0, offset - SHOWCASE_PART_IDS.length);
   return [
     ...showcaseRows,
-    ...selectRowsBySourceOrderExcludingIds(db, SHOWCASE_PART_IDS, remaining, sourceOffset),
+    ...selectRowsBySourceOrderExcludingIds(catalog, SHOWCASE_PART_IDS, remaining, sourceOffset),
   ];
 }
 
@@ -303,25 +299,22 @@ export async function queryParts(input: PartQueryInput): Promise<PartQueryResult
   const filters = parseFilters(input);
   const pageSize = parsePageSize(input);
   const requestedPage = parsePage(input);
-  const where = buildWhere(filters);
-  const catalog = getCatalogMetadata();
-  const db = getCatalogDb();
-  const totalRow = db
-    .prepare(`SELECT COUNT(*) AS total FROM parts ${where.sql}`)
-    .get(...where.params) as { total: number };
-  const total = totalRow.total;
+  const catalog = await getCatalog();
+  const catalogInfo = await getCatalogMetadata();
+  const matchingRows = filterRows(catalog, buildWhere(catalog, filters));
+  const total = matchingRows.length;
   const totalPages = total === 0 ? 0 : Math.ceil(total / pageSize);
   const page = totalPages === 0 ? DEFAULT_PART_PAGE : Math.min(requestedPage, totalPages);
   const start = (page - 1) * pageSize;
   const rows = hasActiveFilters(filters)
-    ? selectRowsBySourceOrder(db, where, pageSize, start)
-    : selectRowsByShowcaseOrder(db, pageSize, start);
+    ? matchingRows.slice(start, start + pageSize)
+    : selectRowsByShowcaseOrder(catalog, pageSize, start);
   const pagedParts = rows.map(partFromCatalogRow);
-  const facets = buildFilterFacets(db, filters);
+  const facets = buildFilterFacets(catalog, filters);
   maybeLogQueryTiming(startedAt, total, rows.length);
 
   return {
-    catalog,
+    catalog: catalogInfo,
     items: serializePartsForAgent(pagedParts),
     page,
     pageSize,

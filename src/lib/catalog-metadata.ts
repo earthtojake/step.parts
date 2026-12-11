@@ -1,15 +1,15 @@
 import { createHash } from "node:crypto";
 import { apiHeaders } from "@/lib/api-response";
-import { getCatalogFileInfo, getCatalogSnapshot } from "@/lib/catalog-db";
+import { getCatalog, getCatalogFileInfo } from "@/lib/catalog-db";
 import { apiUrl } from "@/lib/site";
 import type { CatalogInfo } from "@/types/part-query";
 
-export function getCatalogMetadata(): CatalogInfo {
-  const { fileInfo, parts } = getCatalogSnapshot();
+export async function getCatalogMetadata(): Promise<CatalogInfo> {
+  const { fileInfo, rows } = await getCatalog();
 
   return {
-    partCount: parts.length,
-    lastModified: fileInfo.stats.mtime.toISOString(),
+    partCount: rows.length,
+    lastModified: fileInfo.lastModified.toISOString(),
     sha256: fileInfo.sha256,
     schemaUrl: apiUrl("/v1/catalog/schema"),
     openApiUrl: apiUrl("/v1/openapi.json"),
@@ -27,19 +27,19 @@ function representationTag(key: string, catalogSha256: string) {
   return `W/"step-parts-${digest}"`;
 }
 
-export function freshnessHeaders(key: string, contentType?: string): HeadersInit {
-  const fileInfo = getCatalogFileInfo();
+export async function freshnessHeaders(key: string, contentType?: string): Promise<HeadersInit> {
+  const fileInfo = await getCatalogFileInfo();
 
   return apiHeaders({
     ...(contentType ? { "Content-Type": contentType } : {}),
     "Cache-Control": "public, max-age=0, must-revalidate",
     ETag: representationTag(key, fileInfo.sha256),
-    "Last-Modified": fileInfo.stats.mtime.toUTCString(),
+    "Last-Modified": fileInfo.lastModified.toUTCString(),
   });
 }
 
-export function jsonWithFreshness(data: unknown, key: string, init: ResponseInit = {}) {
-  const headers = new Headers(freshnessHeaders(key));
+export async function jsonWithFreshness(data: unknown, key: string, init: ResponseInit = {}) {
+  const headers = new Headers(await freshnessHeaders(key));
 
   if (init.headers) {
     for (const [header, value] of new Headers(init.headers)) {

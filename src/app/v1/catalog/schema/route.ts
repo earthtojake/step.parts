@@ -6,8 +6,8 @@ export function OPTIONS() {
   return apiOptions();
 }
 
-export function GET() {
-  return Response.json(buildCatalogSchema(), {
-    headers: freshnessHeaders("catalog-schema"),
+export async function GET() {
+  return Response.json(await buildCatalogSchema(), {
+    headers: await freshnessHeaders("catalog-schema"),
   });
 }

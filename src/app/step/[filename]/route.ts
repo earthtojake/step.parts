@@ -43,7 +43,7 @@ export async function GET(_request: Request, { params }: StepRouteContext) {
   const { filename } = await params;
   const partId = partIdFromFilename(filename);
 
-  if (!partId || !getPart(partId)) {
+  if (!partId || !(await getPart(partId))) {
     return jsonError("Part not found", 404);
   }
 

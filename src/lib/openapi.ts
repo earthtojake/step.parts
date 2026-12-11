@@ -135,8 +135,8 @@ function detailOperation(pathPrefix: string) {
   };
 }
 
-export function buildOpenApiSpec() {
-  const catalogMetadata = getCatalogMetadata();
+export async function buildOpenApiSpec() {
+  const catalogMetadata = await getCatalogMetadata();
 
   return {
     openapi: "3.1.0",
@@ -279,12 +279,12 @@ export function buildOpenApiSpec() {
             glbUrl: {
               type: "string",
               format: "uri",
-              description: "Public Vercel Blob URL for the GLB preview asset.",
+              description: "Public URL for the GLB preview asset on files.step.parts.",
             },
             pngUrl: {
               type: "string",
               format: "uri",
-              description: "Public Vercel Blob URL for the PNG thumbnail asset.",
+              description: "Public URL for the PNG thumbnail asset on files.step.parts.",
             },
             byteSize: { type: ["number", "null"] },
             sha256: { type: ["string", "null"] },
@@ -378,7 +378,7 @@ export function buildOpenApiSpec() {
                   pngUrl: {
                     type: "string",
                     format: "uri",
-                    description: "Public Vercel Blob URL for the PNG thumbnail asset.",
+                    description: "Public URL for the PNG thumbnail asset on files.step.parts.",
                   },
                   pageUrl: { type: "string", format: "uri" },
                   apiUrl: { type: "string", format: "uri" },

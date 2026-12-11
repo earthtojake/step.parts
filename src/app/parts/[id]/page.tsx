@@ -170,7 +170,7 @@ function InspectorRows({ rows }: { rows: InspectorRow[] }) {
 
 export async function generateMetadata({ params }: PartPageProps): Promise<Metadata> {
   const { id } = await params;
-  const part = getPart(id);
+  const part = await getPart(id);
   if (!part) {
     return {
       title: "Part not found",
@@ -231,7 +231,7 @@ export async function generateMetadata({ params }: PartPageProps): Promise<Metad
 
 export default async function PartPage({ params }: PartPageProps) {
   const { id } = await params;
-  const part = getPart(id);
+  const part = await getPart(id);
 
   if (!part) {
     notFound();
@@ -266,13 +266,6 @@ export default async function PartPage({ params }: PartPageProps) {
                   <StepDownloadLink
                     href={`/step/${part.id}.step`}
                     fileName={stepName}
-                    partId={part.id}
-                    partName={part.name}
-                    category={part.category}
-                    family={part.family}
-                    standard={part.standard?.designation}
-                    byteSize={part.byteSize}
-                    source="part_page"
                   >
                     <Download className="size-4" />
                     Download

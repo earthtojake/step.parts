@@ -19,11 +19,11 @@ function compactPart(part: Part) {
   };
 }
 
-export function buildPartsIndex() {
-  const parts = getParts();
+export async function buildPartsIndex() {
+  const parts = await getParts();
 
   return {
-    catalog: getCatalogMetadata(),
+    catalog: await getCatalogMetadata(),
     fields: [
       "id",
       "name",

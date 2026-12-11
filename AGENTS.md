@@ -1,6 +1,6 @@
 # Agent Guide
 
-This repo is a Next.js catalog for open-source CAD parts. The source of truth is STEP files plus human-authored catalog metadata; GLB previews, PNG thumbnails, and the SQLite catalog are generated artifacts. Generated previews are published to Vercel Blob rather than committed.
+This repo is a Next.js catalog for open-source CAD parts. The source of truth is STEP files plus human-authored catalog metadata; GLB previews, PNG thumbnails, and the SQLite catalog are generated artifacts. Generated previews are published to `https://files.step.parts` (Cloudflare R2) rather than committed. The site and API run on Cloudflare Workers; see `DEVELOPMENT.md#deployment`.
 
 ## Quick Commands
 
@@ -13,7 +13,7 @@ This repo is a Next.js catalog for open-source CAD parts. The source of truth is
 - TypeScript check: `npx tsc --noEmit`
 - Full app check: `npm run check`
 
-`npm run catalog:build` rebuilds local GLB/PNG preview artifacts only; it does not update `catalog/parts.sqlite`. Preview Blob paths are derived from each part's STEP SHA-256, so SQLite is reproducible from source catalog metadata plus STEP files. Tune paired export lanes with `STEP_PARTS_EXPORT_CONCURRENCY`; it defaults to 2. Production `npm run catalog:sync-assets` uploads only missing deterministic Blob assets and generates local GLB/PNG files only for those missing parts.
+`npm run catalog:build` rebuilds local GLB/PNG preview artifacts only; it does not update `catalog/parts.sqlite`. Preview asset paths are derived from each part's STEP SHA-256, so SQLite is reproducible from source catalog metadata plus STEP files. Tune paired export lanes with `STEP_PARTS_EXPORT_CONCURRENCY`; it defaults to 2. Production `npm run catalog:sync-assets` uploads only missing deterministic preview assets and generates local GLB/PNG files only for those missing parts.
 
 For metadata-only changes to `catalog/parts.json`, do not run `npm run catalog:build`. Run `node scripts/generate-catalog.mjs` instead to refresh `catalog/parts.sqlite` without rebuilding GLB/PNG artifacts. Only run `catalog:build` when STEP files or preview assets need to be added, refreshed, or repaired.
 
@@ -25,18 +25,18 @@ The thumbnail exporter starts a local render server on `127.0.0.1`; sandboxed ru
 - `catalog/parts.sqlite`: generated catalog metadata used by the app.
 - `catalog/taxonomy.json`: narrow guardrails for rigid, repeatable families only.
 - `catalog/step/{id}.step`: canonical STEP assets.
-- `public/glb/{id}.glb`: local generated interactive previews, ignored by Git and synced to Vercel Blob.
-- `public/png/{id}.png`: local generated 512x512 thumbnails, ignored by Git and synced to Vercel Blob.
+- `public/glb/{id}.glb`: local generated interactive previews, ignored by Git and published to files.step.parts.
+- `public/png/{id}.png`: local generated 512x512 thumbnails, ignored by Git and published to files.step.parts.
 - `scripts/add-part.mjs`: single-part helper for local STEP files.
 - `scripts/generate-catalog.mjs`: regenerates catalog SQLite metadata only.
 - `scripts/export-assets.mjs`: converts STEP to GLB and renders PNGs.
-- `scripts/check-catalog.mjs`: validates source schema, taxonomy guardrails, STEP sanity, generated SQLite rows, and optionally published Blob assets.
+- `scripts/check-catalog.mjs`: validates source schema, taxonomy guardrails, STEP sanity, generated SQLite rows, and optionally published preview assets.
 - `src/components/part-directory.tsx`: searchable catalog UI and card previews.
 - `src/components/part-viewer.tsx`: detail-page 3D viewer with PNG fallback.
 - `src/lib/part-query.ts`: server-side search/filter/sort behavior.
 - `src/app/v1/*`: catalog API routes.
 
-STEP/STP files in `catalog/step` are Git LFS assets via `.gitattributes`. GLB/PNG previews are Vercel Blob assets and should not be committed.
+STEP/STP files in `catalog/step` are Git LFS assets via `.gitattributes`. GLB/PNG previews are published to files.step.parts and should not be committed.
 
 Local development and catalog validation serve STEP files from `catalog/step` through `/step/{id}.step`, so local downloads match the SQLite byte sizes and hashes. Production API `stepUrl` values and single-download redirects use commit-pinned GitHub LFS media URLs by default; set `STEP_PARTS_GITHUB_REF`, `STEP_PARTS_GITHUB_REPOSITORY`, or `STEP_PARTS_GITHUB_OWNER` plus `STEP_PARTS_GITHUB_REPO` to override the GitHub target.
 
@@ -157,7 +157,7 @@ For frontend work, avoid landing-page-style redesigns. This is a utilitarian cat
 
 ## Verification Notes
 
-`npm run catalog:check` is the fastest high-signal check for part additions because it verifies source schema, taxonomy guardrails for rigid families, SQLite freshness, and STEP sanity without requiring local preview files or Blob credentials.
+`npm run catalog:check` is the fastest high-signal check for part additions because it verifies source schema, taxonomy guardrails for rigid families, SQLite freshness, and STEP sanity without requiring local preview files or network access.
 
 GitHub Actions pull request and merge-queue checks intentionally do not download Git LFS objects. They run the lighter `npm run check:pr` app gate, which validates catalog metadata against committed LFS pointers without hydrating STEP content. Pushes to `main` run `npm run check:main`, which hydrates and validates changed STEP files so deeper failures can be fixed by an admin follow-up. Full local validation and preview generation should still be run manually/local before trusting broad catalog changes.
 

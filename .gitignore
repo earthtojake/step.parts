@@ -20,9 +20,12 @@
 # production
 /build
 
-# generated preview assets are published to Vercel Blob
+# generated preview assets are published to files.step.parts
 /public/glb/
 /public/png/
+
+# generated runtime catalog (scripts/runtime-catalog.mjs)
+/public/_catalog/
 
 # misc
 .DS_Store
@@ -38,8 +41,10 @@ yarn-error.log*
 .env*
 !.env.example
 
-# vercel
-.vercel
+# cloudflare
+/.open-next/
+/.wrangler/
+.dev.vars*
 
 # typescript
 *.tsbuildinfo

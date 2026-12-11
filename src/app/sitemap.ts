@@ -3,7 +3,7 @@ import { partPagePath } from "@/lib/agent-parts";
 import { getParts } from "@/lib/parts";
 import { absoluteUrl } from "@/lib/site";
 
-export default function sitemap(): MetadataRoute.Sitemap {
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const staticRoutes: MetadataRoute.Sitemap = [
     {
       url: absoluteUrl("/"),
@@ -17,7 +17,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     },
   ];
 
-  const partRoutes: MetadataRoute.Sitemap = getParts().map((part) => ({
+  const partRoutes: MetadataRoute.Sitemap = (await getParts()).map((part) => ({
     url: absoluteUrl(partPagePath(part)),
     changeFrequency: "weekly",
     priority: 0.7,

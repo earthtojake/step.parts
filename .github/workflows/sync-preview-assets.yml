@@ -7,6 +7,8 @@ on:
 
 permissions:
   contents: read
+  # Uploads authenticate to the step.parts API with the workflow's OIDC token.
+  id-token: write
 
 concurrency:
   group: sync-preview-assets-${{ github.ref }}
@@ -16,9 +18,7 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     env:
-      BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
       GITHUB_TOKEN: ${{ github.token }}
-      STEP_PARTS_BLOB_BASE_URL: ${{ vars.STEP_PARTS_BLOB_BASE_URL }}
       STEP_PARTS_EXPORT_CONCURRENCY: "2"
     steps:
       - uses: actions/checkout@v4

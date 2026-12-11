@@ -11,12 +11,13 @@
 </p>
 
 <p align="center">
-  <a href="https://nextjs.org/"><img alt="Next.js" src="https://img.shields.io/badge/Next.js-16.2.6-000000?logo=nextdotjs&amp;logoColor=white"></a>
+  <a href="https://nextjs.org/"><img alt="Next.js" src="https://img.shields.io/badge/Next.js-16.5.1-000000?logo=nextdotjs&amp;logoColor=white"></a>
   <a href="https://react.dev/"><img alt="React" src="https://img.shields.io/badge/React-19.2.4-149eca?logo=react&amp;logoColor=white"></a>
   <a href="https://www.typescriptlang.org/"><img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.x-3178c6?logo=typescript&amp;logoColor=white"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg"></a>
-  <a href="DEVELOPMENT.md#catalog-and-assets"><img alt="Catalog" src="https://img.shields.io/badge/catalog-STEP%20%2B%20Blob%20previews-2f6f73"></a>
-  <a href="DEVELOPMENT.md#preview-assets"><img alt="Assets" src="https://img.shields.io/badge/previews-Vercel%20Blob-000000"></a>
+  <a href="DEVELOPMENT.md#catalog-and-assets"><img alt="Catalog" src="https://img.shields.io/badge/catalog-STEP%20%2B%20GLB%2FPNG%20previews-2f6f73"></a>
+  <a href="DEVELOPMENT.md#preview-assets"><img alt="Assets" src="https://img.shields.io/badge/previews-Cloudflare%20R2-f38020"></a>
+  <a href="DEVELOPMENT.md#deployment"><img alt="Hosting" src="https://img.shields.io/badge/hosting-Cloudflare%20Workers-f38020?logo=cloudflare&amp;logoColor=white"></a>
 </p>
 
 <p align="center">16,000+ open source STEP parts for your next CAD project</p>

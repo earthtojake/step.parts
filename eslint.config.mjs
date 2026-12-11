@@ -14,6 +14,10 @@ const eslintConfig = defineConfig([
     "build/**",
     "node_modules/**",
     "next-env.d.ts",
+    // Cloudflare build output.
+    ".open-next/**",
+    ".wrangler/**",
+    "public/_catalog/**",
   ]),
 ]);
 

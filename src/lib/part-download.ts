@@ -15,8 +15,8 @@ function githubRepository() {
     return repository;
   }
 
-  const owner = cleanSegment(process.env.STEP_PARTS_GITHUB_OWNER ?? process.env.VERCEL_GIT_REPO_OWNER);
-  const repo = cleanSegment(process.env.STEP_PARTS_GITHUB_REPO ?? process.env.VERCEL_GIT_REPO_SLUG);
+  const owner = cleanSegment(process.env.STEP_PARTS_GITHUB_OWNER);
+  const repo = cleanSegment(process.env.STEP_PARTS_GITHUB_REPO);
   if (owner && repo) {
     return `${owner}/${repo}`;
   }
@@ -24,8 +24,9 @@ function githubRepository() {
   return DEFAULT_GITHUB_REPOSITORY;
 }
 
+// next.config.ts pins STEP_PARTS_GITHUB_REF to the deployed commit at build time.
 function githubRef() {
-  return cleanSegment(process.env.STEP_PARTS_GITHUB_REF ?? process.env.VERCEL_GIT_COMMIT_SHA) || "main";
+  return cleanSegment(process.env.STEP_PARTS_GITHUB_REF) || "main";
 }
 
 function encodePathSegment(value: string) {

@@ -6,6 +6,6 @@ export function OPTIONS() {
   return apiOptions();
 }
 
-export function GET() {
-  return jsonWithFreshness(buildPartsIndex(), "catalog-parts-index");
+export async function GET() {
+  return jsonWithFreshness(await buildPartsIndex(), "catalog-parts-index");
 }

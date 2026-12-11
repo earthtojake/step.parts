@@ -17,7 +17,7 @@ export async function listPartsResponse(request: NextRequest) {
 }
 
 export async function partResponse(partId: string) {
-  const part = getPart(partId);
+  const part = await getPart(partId);
 
   if (!part) {
     return jsonError("Part not found", 404);

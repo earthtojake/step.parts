@@ -29,8 +29,8 @@ const FIELD_DEFINITIONS = {
   attributes: "Part-specific scalar facts. Keys are searchable through q and documented by family when available.",
   stepUrl:
     "URL for the canonical STEP asset in API records. Local/dev records resolve through /step/{id}.step backed by catalog/step; production records use commit-pinned GitHub LFS media URLs.",
-  glbUrl: "Absolute Vercel Blob URL for the GLB preview asset in API records.",
-  pngUrl: "Absolute Vercel Blob URL for the PNG thumbnail asset in API records.",
+  glbUrl: "Absolute public URL for the GLB preview asset in API records, served from files.step.parts.",
+  pngUrl: "Absolute public URL for the PNG thumbnail asset in API records, served from files.step.parts.",
   byteSize: "STEP file size in bytes.",
   sha256: "STEP file SHA-256 checksum.",
   pageUrl: "Absolute canonical HTML part page URL, present in API records.",
@@ -220,8 +220,8 @@ function buildCategoryDefinitions(parts: Part[]) {
   }));
 }
 
-export function buildCatalogSchema() {
-  const parts = getParts();
+export async function buildCatalogSchema() {
+  const parts = await getParts();
   const partRequired = [
     "id",
     "name",
@@ -318,7 +318,7 @@ export function buildCatalogSchema() {
       },
     },
     "x-stepParts": {
-      catalog: getCatalogMetadata(),
+      catalog: await getCatalogMetadata(),
       fieldDefinitions: FIELD_DEFINITIONS,
       queryParameters: {
         q: "Tokenized metadata search. Every token must match id, name, description, category, family, stepSource, productPage, tags, aliases, standard fields, attribute keys, or attribute values.",

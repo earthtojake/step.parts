@@ -6,8 +6,8 @@ export function OPTIONS() {
   return apiOptions();
 }
 
-export function GET() {
-  return Response.json(buildOpenApiSpec(), {
-    headers: freshnessHeaders("openapi"),
+export async function GET() {
+  return Response.json(await buildOpenApiSpec(), {
+    headers: await freshnessHeaders("openapi"),
   });
 }

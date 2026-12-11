@@ -30,7 +30,7 @@ function directorySearchParams(params: Record<string, string | string[] | undefi
 
 export default async function Home({ searchParams }: HomeProps) {
   const initialResult = await queryParts(directorySearchParams(await searchParams));
-  const catalogJsonLd = buildCatalogJsonLd(getParts());
+  const catalogJsonLd = buildCatalogJsonLd(await getParts());
 
   return (
     <main className="min-h-screen bg-background text-foreground">

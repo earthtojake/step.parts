@@ -7,10 +7,11 @@
     "node": ">=22.5.0"
   },
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "vercel:build": "node scripts/vercel-build.mjs",
+    "dev": "node scripts/runtime-catalog.mjs && next dev",
+    "build": "node scripts/runtime-catalog.mjs && next build",
     "start": "next start",
+    "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
+    "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "check": "npm run catalog:check && npm run check:code && npm run build",
@@ -23,18 +24,16 @@
     "catalog:add": "node scripts/add-part.mjs",
     "catalog:build": "node scripts/build-catalog.mjs",
     "catalog:check": "node scripts/check-catalog.mjs",
-    "catalog:check:published": "node scripts/check-catalog.mjs --require-blob",
+    "catalog:check:published": "node scripts/check-catalog.mjs --require-published",
     "catalog:generate": "node scripts/generate-catalog.mjs",
-    "catalog:sync-assets": "node scripts/sync-blob-assets.mjs"
+    "catalog:sync-assets": "node scripts/sync-preview-assets.mjs"
   },
   "dependencies": {
-    "@vercel/analytics": "^2.0.1",
-    "@vercel/blob": "^2.3.3",
-    "@vercel/speed-insights": "^2.0.0",
+    "@opennextjs/cloudflare": "^1.20.20",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^1.14.0",
-    "next": "16.2.6",
+    "next": "16.5.1",
     "occt-import-js": "^0.0.23",
     "radix-ui": "^1.4.3",
     "react": "19.2.4",
@@ -51,11 +50,12 @@
     "@types/react-dom": "^19",
     "@types/three": "^0.184.1",
     "eslint": "^9",
-    "eslint-config-next": "16.2.6",
+    "eslint-config-next": "16.5.1",
     "playwright": "^1.59.1",
     "sharp": "^0.34.5",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "wrangler": "^4.173.1"
   },
   "overrides": {
     "postcss": "8.5.10"

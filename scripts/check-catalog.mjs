@@ -6,7 +6,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs, promisify } from "node:util";
 import "./load-env.mjs";
-import { BLOB_ASSET_PREFIX, blobAssetPath } from "./blob-assets.mjs";
+import { previewAssetPath, previewBaseUrl, readPublishedPreviewAssets } from "./preview-assets.mjs";
 import { checkStepMetadataForCatalogParts } from "./step-metadata.mjs";
 import {
   CATALOG_DB_USER_VERSION,
@@ -41,7 +41,7 @@ const { values } = parseArgs({
     ci: { type: "boolean" },
     "ci-step-content": { type: "boolean" },
     "changed-step": { type: "string", multiple: true },
-    "require-blob": { type: "boolean" },
+    "require-published": { type: "boolean" },
   },
 });
 
@@ -365,59 +365,39 @@ async function validateStepAsset(part) {
   assert(looksLikeStep(step), `${part.id}: STEP file does not look like a STEP file`);
 }
 
-async function readBlobAssetMapIfRequired(requireBlob) {
-  if (!requireBlob) {
-    return null;
-  }
-
-  if (!process.env.BLOB_READ_WRITE_TOKEN) {
-    throw new Error("BLOB_READ_WRITE_TOKEN is required for published Blob preview checks");
-  }
-
-  const { list } = await import("@vercel/blob");
-  const blobs = new Map();
-  let cursor;
-
-  do {
-    const page = await list({
-      prefix: `${BLOB_ASSET_PREFIX}/`,
-      limit: 1000,
-      cursor,
-    });
-
-    for (const blob of page.blobs) {
-      blobs.set(blob.pathname, blob);
-    }
-
-    cursor = page.cursor;
-    if (!page.hasMore) {
-      break;
-    }
-  } while (cursor);
-
-  return blobs;
-}
-
-function validateBlobPreviewAssets(partId, row, blobAssets) {
-  if (!blobAssets) {
-    return;
-  }
-
-  const expected = [
+function expectedPreviewAssets(partId, row) {
+  return [
     {
       label: "GLB",
-      path: blobAssetPath("glb", partId, row.step_sha256),
+      path: previewAssetPath("glb", partId, row.step_sha256),
     },
     {
       label: "PNG",
-      path: blobAssetPath("png", partId, row.step_sha256),
+      path: previewAssetPath("png", partId, row.step_sha256),
     },
   ];
+}
 
-  for (const asset of expected) {
-    const blob = blobAssets.get(asset.path);
-    assert(blob, `${partId}: missing Blob ${asset.label} preview asset ${asset.path}`);
-    assert(blob.size > 0, `${partId}: Blob ${asset.label} preview asset ${asset.path} is empty`);
+async function readPublishedPreviewMapIfRequired(requirePublished, parts) {
+  if (!requirePublished) {
+    return null;
+  }
+
+  const assetPaths = parts.flatMap((part) =>
+    expectedPreviewAssets(part.id, part).map((asset) => asset.path),
+  );
+  return readPublishedPreviewAssets(assetPaths);
+}
+
+function validatePublishedPreviewAssets(partId, row, publishedAssets) {
+  if (!publishedAssets) {
+    return;
+  }
+
+  for (const asset of expectedPreviewAssets(partId, row)) {
+    const published = publishedAssets.get(asset.path);
+    assert(published, `${partId}: missing published ${asset.label} preview ${previewBaseUrl()}/${asset.path}`);
+    assert(published.size > 0, `${partId}: published ${asset.label} preview ${asset.path} is empty`);
   }
 }
 
@@ -1165,7 +1145,10 @@ if (ciStepContentMode && ciTargetParts.length > 0) {
   }
 }
 
-const blobAssets = await readBlobAssetMapIfRequired(Boolean(values["require-blob"]));
+const publishedAssets = await readPublishedPreviewMapIfRequired(
+  Boolean(values["require-published"]),
+  Array.from(actualRows.values()),
+);
 
 for (const [sourceOrder, part] of expectedParts.entries()) {
   await collect(`catalog/parts.sqlite:${part.id}`, async () => {
@@ -1175,7 +1158,7 @@ for (const [sourceOrder, part] of expectedParts.entries()) {
     assert(expectedPart, `${part.id}: missing materialized source metadata`);
     const expected = catalogRowFromPart(expectedPart, { sourceOrder });
     assertRowsEqual(part.id, expected, actual);
-    validateBlobPreviewAssets(part.id, expected, blobAssets);
+    validatePublishedPreviewAssets(part.id, expected, publishedAssets);
   });
 }
 
@@ -1201,7 +1184,7 @@ await collect("catalog/parts.source.json", () =>
   assertPathMissing(path.join(process.cwd(), "catalog", "parts.source.json"), "catalog/parts.source.json is obsolete; source catalog belongs in catalog/parts.json"),
 );
 await collect("public/parts", () =>
-  assertPathMissing(path.join(process.cwd(), "public", "parts"), "public/parts is obsolete; canonical STEP assets belong in catalog/step and previews belong in Vercel Blob"),
+  assertPathMissing(path.join(process.cwd(), "public", "parts"), "public/parts is obsolete; canonical STEP assets belong in catalog/step and previews are published to files.step.parts"),
 );
 await collect("public/step", () =>
   assertPathMissing(path.join(process.cwd(), "public", "step"), "public/step is obsolete; canonical STEP assets belong in catalog/step"),
@@ -1212,4 +1195,4 @@ if (errors.length > 0) {
   process.exit(1);
 }
 
-console.log(`Checked ${expectedParts.length} catalog parts and generated metadata${blobAssets ? "/Blob assets" : ""}.`);
+console.log(`Checked ${expectedParts.length} catalog parts and generated metadata${publishedAssets ? "/published previews" : ""}.`);

@@ -5,6 +5,7 @@ import {
   readSourceParts,
   writeCatalogDatabase,
 } from "./catalog-utils.mjs";
+import { writeRuntimeCatalog } from "./runtime-catalog.mjs";
 
 const sourceParts = await readSourceParts();
 const rows = [];
@@ -17,4 +18,5 @@ for (const [sourceOrder, sourcePart] of sourceParts.entries()) {
 }
 
 await writeCatalogDatabase(rows);
+writeRuntimeCatalog();
 console.log(`Generated SQLite catalog for ${rows.length} parts.`);

@@ -58,7 +58,7 @@ See [`TAGGING.md`](TAGGING.md) before adding or reviewing tags. Catalog files li
 - `catalog/parts.sqlite`: generated catalog metadata consumed by the app
 - `catalog/taxonomy.json`: guardrails for rigid, repeatable families such as standardized fasteners, washers, bearings, stock, and helper geometry
 - `catalog/step/{id}.step`
-- local generated previews under `public/glb/` and `public/png/` are ignored by Git and published to Vercel Blob
+- local generated previews under `public/glb/` and `public/png/` are ignored by Git and published to `https://files.step.parts`
 
 `catalog/taxonomy.json` is intentionally narrow. Use it when a family has predictable identity fields and required attributes, such as `thread` plus `lengthMm` for screws or profile dimensions for stock. Do not add flexible brand, product, or one-off families just to make the taxonomy exhaustive; use existing examples in `catalog/parts.json` and the SQLite search API for those.
 
@@ -95,15 +95,11 @@ npm run catalog:check
 
 ## Preview Assets
 
-The app serves GLB and PNG preview URLs from Vercel Blob. In local dev, generated previews in `public/glb/` and `public/png/` take priority when present; missing local preview files fall back to the public step.parts Blob origin by default. Set `STEP_PARTS_BLOB_BASE_URL` locally only when you need to override that origin. The local preview directories are ignored and should not be committed.
+GLB and PNG previews live in the Cloudflare R2 bucket `step-parts-files` and are served publicly from `https://files.step.parts` (long-lived cache headers, `Access-Control-Allow-Origin: *`). API records and pages link there directly. In local dev, generated previews in `public/glb/` and `public/png/` take priority when present; missing local preview files fall back to `https://files.step.parts`. Set `STEP_PARTS_PREVIEW_BASE_URL` only when you need to override that origin. The local preview directories are ignored and should not be committed.
 
-After rebuilding previews, publish them to Blob:
+Objects are immutable and content-addressed: `preview/glb/{id}-{stepSha256}.glb` and `preview/png/{id}-{stepSha256}.png`.
 
-```bash
-BLOB_READ_WRITE_TOKEN=... npm run catalog:sync-assets
-```
-
-The sync command uploads immutable public assets at `preview/glb/{id}-{stepSha256}.glb` and `preview/png/{id}-{stepSha256}.png`. Set `STEP_PARTS_BLOB_BASE_URL` in production to the printed `https://...public.blob.vercel-storage.com` origin so API records can return direct Blob URLs.
+Publishing is automatic. On every push to `main`, the **Sync Preview Assets** workflow runs `npm run catalog:sync-assets`: it checks which expected previews are missing from `files.step.parts`, generates only those, and uploads them to `https://api.step.parts/admin/preview-assets/{path}`. The upload endpoint authenticates the workflow with its short-lived GitHub Actions OIDC token (`id-token: write`) and accepts only that workflow on `main` of this repository, so no upload credential is stored anywhere. To republish by hand, run the workflow from the Actions tab. Locally, `npm run catalog:sync-assets -- --dry-run` lists what is missing and `npm run catalog:check:published` checks every expected preview is live.
 
 ## API Notes
 
@@ -147,12 +143,18 @@ npm run hooks:install
 
 The pre-commit hook runs `npm run check:commit`, which verifies generated catalog/assets and linting without the slower production build. GitHub Actions runs `npm run check:pr` on pull requests without LFS hydration, and `npm run check:main` on pushes to `main` with changed STEP-content validation.
 
-## Git LFS And Vercel
+## Git LFS
 
-STEP/STP assets in `catalog/step` are tracked by Git LFS through `.gitattributes`. GLB/PNG previews are Vercel Blob assets and are not committed. CI and Vercel deployments are configured not to download LFS objects for now, so full catalog validation and preview asset generation are manual/local operations.
+STEP/STP assets in `catalog/step` are tracked by Git LFS through `.gitattributes`. GLB/PNG previews are published to `files.step.parts` and are not committed. CI and deployment builds do not download LFS objects; the app only needs `catalog/parts.sqlite`. Full catalog validation is a local operation, and preview generation hydrates just the STEP files it needs.
 
-Canonical STEP files live in `catalog/step` so local development and catalog validation read the same files used to generate `catalog/parts.sqlite`. Production STEP URLs use GitHub LFS media instead of deployed static files. By default production uses `VERCEL_GIT_COMMIT_SHA`, falling back to `main`; set `STEP_PARTS_GITHUB_REF` to override the ref, and set `STEP_PARTS_GITHUB_REPOSITORY` or `STEP_PARTS_GITHUB_OWNER` plus `STEP_PARTS_GITHUB_REPO` to override the repository. Set `STEP_PARTS_STEP_ASSET_MODE=local` only for a production-like local run that should serve checked-out STEP files directly.
+Canonical STEP files live in `catalog/step` so local development and catalog validation read the same files used to generate `catalog/parts.sqlite`. Production STEP URLs use GitHub LFS media instead of deployed static files. Production builds pin the commit being deployed (`WORKERS_CI_COMMIT_SHA` in Cloudflare Workers Builds, else `git rev-parse HEAD`), falling back to `main`; set `STEP_PARTS_GITHUB_REF` to override the ref, and set `STEP_PARTS_GITHUB_REPOSITORY` or `STEP_PARTS_GITHUB_OWNER` plus `STEP_PARTS_GITHUB_REPO` to override the repository. Set `STEP_PARTS_STEP_ASSET_MODE=local` only for a production-like local run that should serve checked-out STEP files directly.
 
 See `.env.example` for the supported deployment environment variables.
 
-Set `NEXT_PUBLIC_SITE_URL=https://www.step.parts` and `NEXT_PUBLIC_API_URL=https://api.step.parts` in Vercel, then add `www.step.parts` and `api.step.parts` as domains on the same project. The `api.step.parts` domain serves the `/v1` API routes; the app's CORS headers allow browser and non-browser clients to call them directly.
+## Deployment
+
+The app runs on Cloudflare Workers as the Worker `step-parts`, built with [OpenNext](https://opennext.js.org/cloudflare) (`open-next.config.ts`, `wrangler.jsonc`). Cloudflare Workers Builds deploys every push to `main`; other branches and pull requests get a preview URL.
+
+- `step.parts`, `www.step.parts`, and `api.step.parts` are custom domains of the same Worker. `step.parts` redirects to `https://www.step.parts` (307, path and query kept); `api.step.parts` serves the `/v1` API routes, and the app's CORS headers allow browser and non-browser clients to call them directly. The production origins are the defaults, so no environment variables are required.
+- The catalog is read from `catalog/parts.sqlite` at build time: `node scripts/runtime-catalog.mjs` (run by `npm run dev`, `npm run build`, and `node scripts/generate-catalog.mjs`) writes a compact JSON copy to `public/_catalog/parts.json`, which the Worker loads once per isolate through its static assets binding and queries in memory.
+- `npm run preview` builds and runs the Worker locally; `npm run deploy` builds and deploys it with Wrangler (Cloudflare credentials from the environment). Deploy only commits that are pushed, since production STEP URLs pin the deployed commit.

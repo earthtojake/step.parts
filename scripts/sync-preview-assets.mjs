@@ -6,18 +6,16 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs, promisify } from "node:util";
 import "./load-env.mjs";
-import { list, put } from "@vercel/blob";
+import {
+  PREVIEW_ASSET_PREFIX,
+  PREVIEW_UPLOAD_AUDIENCE,
+  previewAssetPath,
+  previewBaseUrl,
+  previewUploadUrl,
+  readPublishedPreviewAssets,
+} from "./preview-assets.mjs";
 
 dns.setDefaultResultOrder("ipv4first");
-process.env.VERCEL_BLOB_USE_X_CONTENT_LENGTH ??= "1";
-import {
-  BLOB_CACHE_CONTROL_MAX_AGE_SECONDS,
-  BLOB_ASSET_PREFIX,
-  BLOB_BASE_URL_ENV,
-  blobAssetContentType,
-  blobAssetPath,
-  normalizeBlobBaseUrl,
-} from "./blob-assets.mjs";
 import {
   stepPathFor,
   glbPathFor,
@@ -27,7 +25,7 @@ import {
 
 const execFileAsync = promisify(execFile);
 const DEFAULT_CONCURRENCY = 4;
-const MULTIPART_ASSET_BYTES = 4 * 1024 * 1024;
+const OIDC_TOKEN_MAX_AGE_MS = 4 * 60 * 1000;
 const DEFAULT_UPLOAD_TIMEOUT_MS = 300_000;
 const DEFAULT_UPLOAD_ATTEMPTS = 3;
 const LFS_PATH_CHUNK_SIZE = 100;
@@ -51,10 +49,44 @@ function readConcurrency() {
   return parsed;
 }
 
-function requireBlobToken() {
-  if (!process.env.BLOB_READ_WRITE_TOKEN) {
-    throw new Error("BLOB_READ_WRITE_TOKEN is required to sync Vercel Blob preview assets");
+const oidcToken = { value: null, fetchedAt: 0 };
+
+function canRequestOidcToken() {
+  return Boolean(process.env.ACTIONS_ID_TOKEN_REQUEST_URL && process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN);
+}
+
+// Uploads authenticate with the GitHub Actions OIDC token of the Sync Preview
+// Assets workflow (permissions: id-token: write). Tokens are short-lived, so
+// fetch a fresh one every few minutes.
+async function uploadToken() {
+  if (oidcToken.value && Date.now() - oidcToken.fetchedAt < OIDC_TOKEN_MAX_AGE_MS) {
+    return oidcToken.value;
   }
+
+  const url = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+  url.searchParams.set("audience", PREVIEW_UPLOAD_AUDIENCE);
+  const response = await fetch(url, {
+    headers: { authorization: `Bearer ${process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}` },
+  });
+  if (!response.ok) {
+    throw new Error(`GitHub OIDC token request failed with ${response.status} ${response.statusText}`);
+  }
+
+  const { value } = await response.json();
+  oidcToken.value = value;
+  oidcToken.fetchedAt = Date.now();
+  return value;
+}
+
+function requireUploadAccess(options) {
+  if (options.dryRun || options.verifyOnly || canRequestOidcToken()) {
+    return;
+  }
+
+  throw new Error(
+    "Uploading preview assets needs the GitHub Actions OIDC token: run the Sync Preview Assets workflow " +
+      "(it runs on every push to main and can be started by hand), or pass --dry-run / --verify-only locally.",
+  );
 }
 
 function formatBytes(value) {
@@ -81,43 +113,19 @@ function sleep(ms) {
   });
 }
 
-async function listBlobAssets() {
-  const blobs = new Map();
-  let cursor;
-
-  do {
-    const page = await list({
-      prefix: `${BLOB_ASSET_PREFIX}/`,
-      limit: 1000,
-      cursor,
-    });
-
-    for (const blob of page.blobs) {
-      blobs.set(blob.pathname, blob);
-    }
-
-    cursor = page.cursor;
-    if (!page.hasMore) {
-      break;
-    }
-  } while (cursor);
-
-  return blobs;
-}
-
 function expectedAssets(rows) {
   return rows.flatMap((row) => [
     {
       kind: "glb",
       id: row.id,
       path: glbPathFor(row),
-      blobPath: blobAssetPath("glb", row.id, row.step_sha256),
+      assetPath: previewAssetPath("glb", row.id, row.step_sha256),
     },
     {
       kind: "png",
       id: row.id,
       path: pngPathFor(row),
-      blobPath: blobAssetPath("png", row.id, row.step_sha256),
+      assetPath: previewAssetPath("png", row.id, row.step_sha256),
     },
   ]);
 }
@@ -295,7 +303,7 @@ async function buildMissingLocalAssets(missingAssets, options) {
 
   try {
     await writeFile(targetPath, `${ids.join("\n")}\n`);
-    console.log(`Generating local preview assets for ${ids.length} part${ids.length === 1 ? "" : "s"} missing Blob objects.`);
+    console.log(`Generating local preview assets for ${ids.length} part${ids.length === 1 ? "" : "s"} missing published previews.`);
     await runNodeScript("scripts/export-assets.mjs", ["--force-build", "--targets-file", targetPath]);
   } finally {
     await rm(targetPath, { force: true });
@@ -317,78 +325,65 @@ function validateLocalAssetBytes(asset, body) {
   }
 }
 
-async function uploadAsset(asset, existingBlob, options) {
-  if (existingBlob) {
-    if (existingBlob.size <= 0) {
-      throw new Error(`${asset.blobPath}: Blob exists but is empty`);
+async function uploadAsset(asset, published, options) {
+  if (published) {
+    if (published.size <= 0) {
+      throw new Error(`${asset.assetPath}: published preview is empty`);
     }
 
-    return { status: "skipped", url: existingBlob.url, byteSize: existingBlob.size };
+    return { status: "skipped", byteSize: published.size };
   }
 
   if (options.verifyOnly) {
-    throw new Error(`${asset.blobPath}: missing from Vercel Blob`);
+    throw new Error(`${asset.assetPath}: missing from published preview assets`);
   }
 
   if (options.dryRun) {
-    return { status: "planned", url: null, byteSize: 0 };
+    return { status: "planned", byteSize: 0 };
   }
 
   const body = await readFile(asset.path);
   validateLocalAssetBytes(asset, body);
   if (options.verbose) {
-    console.log(`Uploading ${asset.blobPath} (${formatBytes(body.byteLength)}).`);
+    console.log(`Uploading ${asset.assetPath} (${formatBytes(body.byteLength)}).`);
   }
-  const maxAttempts = readPositiveIntegerEnv("STEP_PARTS_BLOB_UPLOAD_ATTEMPTS", DEFAULT_UPLOAD_ATTEMPTS);
-  const timeoutMs = readPositiveIntegerEnv("STEP_PARTS_BLOB_UPLOAD_TIMEOUT_MS", DEFAULT_UPLOAD_TIMEOUT_MS);
-  let blob;
+  const maxAttempts = readPositiveIntegerEnv("STEP_PARTS_PREVIEW_UPLOAD_ATTEMPTS", DEFAULT_UPLOAD_ATTEMPTS);
+  const timeoutMs = readPositiveIntegerEnv("STEP_PARTS_PREVIEW_UPLOAD_TIMEOUT_MS", DEFAULT_UPLOAD_TIMEOUT_MS);
+  const sha256 = createHash("sha256").update(body).digest("hex");
+  const url = `${previewUploadUrl()}/${asset.assetPath.split("/").map(encodeURIComponent).join("/")}`;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    const controller = new AbortController();
-    let lastProgressPercent = -1;
-    const timeout = setTimeout(() => {
-      controller.abort(new Error(`${asset.blobPath}: upload timed out after ${timeoutMs}ms`));
-    }, timeoutMs);
-
     try {
-      blob = await put(asset.blobPath, body, {
-        access: "public",
-        addRandomSuffix: false,
-        allowOverwrite: false,
-        abortSignal: controller.signal,
-        cacheControlMaxAge: BLOB_CACHE_CONTROL_MAX_AGE_SECONDS,
-        contentType: blobAssetContentType(asset.kind),
-        multipart: body.byteLength >= MULTIPART_ASSET_BYTES,
-        ...(options.verbose
-          ? {
-              onUploadProgress: ({ loaded, percentage, total }) => {
-                const progressPercent = Math.floor(percentage / 10) * 10;
-                if (progressPercent !== lastProgressPercent || loaded === total) {
-                  lastProgressPercent = progressPercent;
-                  console.log(`${asset.blobPath}: ${percentage}% uploaded (${formatBytes(loaded)} / ${formatBytes(total)}).`);
-                }
-              },
-            }
-          : {}),
+      const response = await fetch(url, {
+        method: "PUT",
+        body,
+        headers: {
+          authorization: `Bearer ${await uploadToken()}`,
+          "content-type": "application/octet-stream",
+          "x-content-sha256": sha256,
+        },
+        signal: AbortSignal.timeout(timeoutMs),
       });
-      break;
-    } catch (error) {
-      if (attempt === maxAttempts) {
-        throw new Error(`${asset.blobPath}: upload failed after ${maxAttempts} attempts: ${error.message}`);
+
+      if (!response.ok) {
+        const detail = await response.text().catch(() => "");
+        const error = new Error(`${response.status} ${response.statusText} ${detail}`.trim());
+        error.retryable = response.status >= 500 || response.status === 429;
+        throw error;
       }
 
-      console.warn(`${asset.blobPath}: upload attempt ${attempt}/${maxAttempts} failed: ${error.message}; retrying.`);
+      return { status: "uploaded", byteSize: body.byteLength };
+    } catch (error) {
+      if (attempt === maxAttempts || error.retryable === false) {
+        throw new Error(`${asset.assetPath}: upload failed after ${attempt} attempt(s): ${error.message}`);
+      }
+
+      console.warn(`${asset.assetPath}: upload attempt ${attempt}/${maxAttempts} failed: ${error.message}; retrying.`);
       await sleep(Math.min(1000 * 2 ** (attempt - 1), 10_000));
-    } finally {
-      clearTimeout(timeout);
     }
   }
 
-  if (blob.pathname !== asset.blobPath) {
-    throw new Error(`${asset.id}: uploaded Blob pathname mismatch: ${blob.pathname}`);
-  }
-
-  return { status: "uploaded", url: blob.url, byteSize: body.byteLength };
+  throw new Error(`${asset.assetPath}: upload failed`);
 }
 
 async function runConcurrent(items, concurrency, worker) {
@@ -405,45 +400,39 @@ async function runConcurrent(items, concurrency, worker) {
 }
 
 async function main() {
-  requireBlobToken();
+  const options = {
+    dryRun: Boolean(values["dry-run"]),
+    verifyOnly: Boolean(values["verify-only"]),
+    verbose: Boolean(values.verbose),
+  };
+  requireUploadAccess(options);
 
   const rows = readCatalogRows();
   const assets = expectedAssets(rows);
-  const existing = await listBlobAssets();
-  const missingAssets = assets.filter((asset) => !existing.has(asset.blobPath));
+  const baseUrl = previewBaseUrl();
+  const published = await readPublishedPreviewAssets(
+    assets.map((asset) => asset.assetPath),
+    { baseUrl },
+  );
+  const missingAssets = assets.filter((asset) => !published.has(asset.assetPath));
   const stats = {
     uploaded: 0,
     skipped: 0,
     planned: 0,
     bytes: 0,
   };
-  const baseUrls = new Set();
   const concurrency = readConcurrency();
 
   console.log(`Syncing ${assets.length} preview assets for ${rows.length} catalog parts.`);
-  console.log(`Found ${existing.size} existing Blob objects under ${BLOB_ASSET_PREFIX}/.`);
-  await hydrateStepFilesForMissingAssets(missingAssets, rows, {
-    dryRun: Boolean(values["dry-run"]),
-    verifyOnly: Boolean(values["verify-only"]),
-  });
-  await buildMissingLocalAssets(missingAssets, {
-    dryRun: Boolean(values["dry-run"]),
-    verifyOnly: Boolean(values["verify-only"]),
-  });
+  console.log(`Found ${published.size} published preview assets under ${baseUrl}/${PREVIEW_ASSET_PREFIX}/.`);
+  await hydrateStepFilesForMissingAssets(missingAssets, rows, options);
+  await buildMissingLocalAssets(missingAssets, options);
 
   await runConcurrent(assets, concurrency, async (asset) => {
-    const result = await uploadAsset(asset, existing.get(asset.blobPath), {
-      dryRun: Boolean(values["dry-run"]),
-      verifyOnly: Boolean(values["verify-only"]),
-      verbose: Boolean(values.verbose),
-    });
+    const result = await uploadAsset(asset, published.get(asset.assetPath), options);
 
     stats[result.status] += 1;
     stats.bytes += result.byteSize;
-
-    if (result.url) {
-      baseUrls.add(new URL(result.url).origin);
-    }
 
     const completed = stats.uploaded + stats.skipped + stats.planned;
     if (completed % 250 === 0 || completed === assets.length) {
@@ -454,17 +443,10 @@ async function main() {
     }
   });
 
-  const configuredBaseUrl = normalizeBlobBaseUrl(process.env[BLOB_BASE_URL_ENV]);
   console.log(
-    `Blob asset sync complete: ${stats.uploaded} uploaded, ${stats.skipped} already present, ` +
+    `Preview asset sync complete: ${stats.uploaded} uploaded, ${stats.skipped} already present, ` +
       `${stats.planned} planned; ${formatBytes(stats.bytes)} processed.`,
   );
-
-  if (!configuredBaseUrl && baseUrls.size === 1) {
-    console.log(`Set ${BLOB_BASE_URL_ENV}=${Array.from(baseUrls)[0]}`);
-  } else if (configuredBaseUrl) {
-    console.log(`${BLOB_BASE_URL_ENV}=${configuredBaseUrl}`);
-  }
 }
 
 main().catch((error) => {
