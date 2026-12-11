@@ -34,22 +34,44 @@ const RUNTIME_COLUMNS = [
   "step_sha256",
 ];
 
+function git(args, timeout = 60_000) {
+  return execFileSync("git", args, {
+    cwd: process.cwd(),
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+    timeout,
+  }).trim();
+}
+
 function gitDate(args) {
   try {
-    const value = execFileSync("git", ["log", "-1", "--format=%cI", ...args], {
-      cwd: process.cwd(),
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
+    const value = git(["log", "-1", "--format=%cI", ...args]);
     return value ? new Date(value) : null;
   } catch {
     return null;
   }
 }
 
+// CI builds clone shallowly, where every file appears to change in the newest
+// commit. Fetch the rest of the commit history (no file contents) first.
+function ensureCommitHistory() {
+  if (!process.env.CI && !process.env.WORKERS_CI) {
+    return;
+  }
+
+  try {
+    if (git(["rev-parse", "--is-shallow-repository"]) === "true") {
+      git(["fetch", "--quiet", "--unshallow", "--filter=blob:none", "origin"]);
+    }
+  } catch {
+    // Fall back to the checked-out commit's date below.
+  }
+}
+
 // The catalog's last change: the newest commit touching parts.sqlite, else the
-// checked-out commit (shallow clones), else the file's own mtime.
+// checked-out commit, else the file's own mtime.
 function catalogLastModified(filePath) {
+  ensureCommitHistory();
   const relativePath = path.relative(process.cwd(), filePath);
   const date = gitDate(["--", relativePath]) ?? gitDate([]) ?? statSync(filePath).mtime;
   return new Date(Math.floor(date.getTime() / 1000) * 1000).toISOString();
